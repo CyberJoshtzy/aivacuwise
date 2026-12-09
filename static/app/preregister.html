@@ -209,7 +209,7 @@
     { key: 'front', label: 'Front', say: 'Look straight at the camera', arrow: '' },
     { key: 'right', label: 'Right side', say: 'Turn your head slightly to your RIGHT', arrow: 'R' }
   ];
-  let brgys = [], brgyId = me.barangay_id, stream = null, shots = {}, embedding = null, checks = {}, step = 1, households = [];
+  let brgys = [], brgyId = me.barangay_id, stream = null, shots = {}, embedding = null, embeddings = null, checks = {}, step = 1, households = [];
   const INFANT_YEARS = 2;
   const isInfant = () => $('infant').checked;
   const angles = () => isInfant() ? ANGLES.filter((a) => a.key === 'front') : ANGLES;
@@ -420,7 +420,7 @@
     if (!c) return;
     shots[t.key] = c.toDataURL('image/jpeg', 0.9);
     const f = document.createElement('div'); f.className = 'flash'; $('stage').appendChild(f); setTimeout(() => f.remove(), 500);
-    embedding = null; checks = {};
+    embedding = null; embeddings = null; checks = {};
     faceOk = false; okStreak = 0; if (target()) setFace('bad');
     drawCapture();
     if (!target() && !isInfant()) await checkFaces();
@@ -430,7 +430,7 @@
   $('slots').addEventListener('click', (e) => {
     const b = e.target.closest('[data-retake]'); if (!b) return;
     delete shots[b.dataset.retake];
-    embedding = null; checks = {};
+    embedding = null; embeddings = null; checks = {};
     $('checkMsg').hidden = true;
     if (stream && !faceTimer) startFaceCheck();
     drawCapture();
@@ -444,7 +444,7 @@
       (r.photos || []).forEach((p) => { if (p.angle !== 'all') checks[p.angle] = p; });
       const allMsg = (r.photos || []).find((p) => p.angle === 'all');
       if (r.ok) {
-        embedding = r.embedding;
+        embedding = r.embedding; embeddings = r.embeddings || null;
         $('checkMsg').textContent = 'All three photos show a clear face of the same person.';
         stopCamera();
       } else {
@@ -456,7 +456,7 @@
   }
 
   $('infant').addEventListener('change', () => {
-    shots = {}; checks = {}; embedding = null; $('checkMsg').hidden = true;
+    shots = {}; checks = {}; embedding = null; embeddings = null; $('checkMsg').hidden = true;
     $('infantNote').hidden = !isInfant(); $('adultNote').hidden = isInfant();
     $('toStep2').textContent = isInfant() ? 'Next: Infant Information' : 'Next: Evacuee Information';
     drawCapture();
@@ -573,7 +573,9 @@
       if (sch.type === 'array') return vec;
       const props = sch.properties || {};
       const key = Object.keys(props).find((k) => props[k].type === 'array' || (props[k].anyOf || []).some((x) => x.type === 'array'));
-      return { [key || 'embedding']: vec };
+      const body = { [key || 'embedding']: vec };
+      if (props.embeddings && embeddings) body.embeddings = embeddings; // per-angle signatures, when the server accepts them
+      return body;
     } catch (e) { return { embedding: vec }; }
   }
 
@@ -627,7 +629,7 @@
   });
 
   $('again').addEventListener('click', () => {
-    shots = {}; checks = {}; embedding = null;
+    shots = {}; checks = {}; embedding = null; embeddings = null;
     $('form').reset(); $('middle').disabled = false; $('hhMode').disabled = false;
     $('infant').checked = false; $('infantNote').hidden = true; $('adultNote').hidden = false;
     $('trackerBox').hidden = true; $('famSize').value = '4'; pickFamily(null); $('medBox').hidden = true; $('medBox').style.display = 'none'; $('medOtherBox').hidden = true; $('homeBrgy').value = city ? '' : bName(me.barangay_id); fillDays(); showFamilyMode();

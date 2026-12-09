@@ -193,9 +193,12 @@ class HouseholdStatusOut(BaseModel):
 
 class FacialEmbeddingIn(BaseModel):
     embedding: list[float]
+    # Optional: one face signature per pre-registration photo (left, front, right).
+    embeddings: list[list[float]] | None = None
 
 
 class EnrolledFaceOut(BaseModel):
     evacuee_id: int
     full_name: str
-    embedding: list[float]
+    embedding: list[float]  # the averaged signature (older entrance cameras use only this)
+    embeddings: list[list[float]] = []  # averaged signature first, then one per photo
