@@ -214,7 +214,7 @@ const BL = (() => {
       return '<a href="' + href + '"' + cur + ' data-href="' + href + '">' + svg(ic) + label + '</a>';
     }).join('');
     el.innerHTML =
-      '<div class="logo-tile"><img src="/static/logo.png?v=3" alt="AiVacuwise"></div>' +
+      '<div class="logo-tile"><img src="/static/logo.webp?v=1" alt="AiVacuwise"></div>' +
       '<nav class="nav" aria-label="Main">' + items + '</nav>' +
       '<div class="sync-badge" id="syncBadge" role="status" hidden><span class="sdot"></span><span><strong id="syncTitle"></strong><span id="syncSub"></span></span></div>' +
       '<nav class="nav signout" aria-label="Account"><a href="#" id="signout">' + svg('out') + 'Sign Out</a></nav>';
@@ -495,7 +495,7 @@ const BL = (() => {
     }
     draw(); refresh();
     setInterval(draw, 30000);
-    setInterval(refresh, 60000);
+    setInterval(() => { if (!document.hidden) refresh(); }, 60000); // skip while the tab is hidden
     return { refresh };
   }
 

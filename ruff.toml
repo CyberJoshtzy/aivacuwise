@@ -7,9 +7,6 @@ extend-exclude = [
     "static",
     "alembic/versions",
     "scripts/archive",
-    # old one-off patch scripts, until they are moved to scripts/archive
-    "patch_*.py",
-    "fix_*.py",
 ]
 
 [lint]

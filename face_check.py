@@ -59,11 +59,11 @@ def _to_ycrcb(rgb):
 
 @router.post("/faces/check")
 def faces_check(p: FrameIn, user=Depends(auth.get_current_user)):
-    import numpy as np
     from PIL import Image
 
     try:
         import face_recognition
+        import numpy as np
     except ImportError:
         raise HTTPException(  # noqa: B904
             status_code=503, detail="Face recognition is not installed on the server."

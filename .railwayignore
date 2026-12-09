@@ -7,3 +7,14 @@ __pycache__/
 logs/
 backup-*/
 *.bak
+# Not needed on the cloud server (keeps the upload small)
+.git/
+.pytest_cache/
+tests/
+entrance_client/
+pi_camera/
+scripts/
+docs/
+.github/
+*.md
+*.bak_*

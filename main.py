@@ -373,31 +373,62 @@ def dashboard_summary(
         barangays_query = barangays_query.filter(models.Barangay.id == current_user.barangay_id)
     barangays = barangays_query.all()
 
-    barangay_list = []
-    for barangay in barangays:
-        centers = (
+    # Load every center and everyone currently inside them with a fixed number of queries,
+    # instead of three queries per center and two per tracker.
+    barangay_ids = [b.id for b in barangays]
+    centers_by_barangay = {bid: [] for bid in barangay_ids}
+    if barangay_ids:
+        for center in (
             db.query(models.EvacuationCenter)
-            .filter(models.EvacuationCenter.barangay_id == barangay.id)
+            .filter(models.EvacuationCenter.barangay_id.in_(barangay_ids))
+            .order_by(models.EvacuationCenter.id)
+            .all()
+        ):
+            centers_by_barangay[center.barangay_id].append(center)
+    center_ids = [c.id for cs in centers_by_barangay.values() for c in cs]
+
+    # Each evacuee's latest record; they are inside a center only if that record is a check-in there.
+    inside = {cid: [] for cid in center_ids}
+    if center_ids:
+        latest_sub = (
+            db.query(
+                models.CheckinRecord.evacuee_id.label("evacuee_id"),
+                func.max(models.CheckinRecord.id).label("latest_id"),
+            )
+            .group_by(models.CheckinRecord.evacuee_id)
+            .subquery()
+        )
+        rows = (
+            db.query(models.CheckinRecord, models.Evacuee)
+            .join(latest_sub, models.CheckinRecord.id == latest_sub.c.latest_id)
+            .join(models.Evacuee, models.Evacuee.id == models.CheckinRecord.evacuee_id)
+            .filter(models.CheckinRecord.evacuation_center_id.in_(center_ids))
+            .filter(models.CheckinRecord.event_type == "check_in")
+            .order_by(models.Evacuee.id)
             .all()
         )
+        for rec, e in rows:
+            inside[rec.evacuation_center_id].append((e, rec.timestamp))
+
+    barangay_list = []
+    for barangay in barangays:
         center_list = []
-        for center in centers:
-            evacuees = _get_current_evacuees_at_center(db, center.id)
-            arrived = _arrival_times_at_center(db, center.id)
+        for center in centers_by_barangay[barangay.id]:
+            people = inside[center.id]
             center_list.append(
                 {
                     "id": center.id,
                     "name": center.name,
                     "capacity": center.capacity,
-                    "occupancy": len(evacuees),
+                    "occupancy": len(people),
                     "evacuees": [
                         {
                             "id": e.id,
                             "full_name": e.full_name,
                             "identification_method": e.identification_method,
-                            "since": arrived[e.id].isoformat() if arrived.get(e.id) else None,
+                            "since": since.isoformat() if since else None,
                         }
-                        for e in evacuees
+                        for e, since in people
                     ],
                 }
             )
@@ -410,6 +441,13 @@ def dashboard_summary(
         )
 
     trackers = db.query(models.Tracker).filter(models.Tracker.assigned_evacuee_id.isnot(None)).all()
+    names = {}
+    if trackers:
+        names = dict(
+            db.query(models.Evacuee.id, models.Evacuee.full_name)
+            .filter(models.Evacuee.id.in_({t.assigned_evacuee_id for t in trackers}))
+            .all()
+        )
     tracker_list = []
     for t in trackers:
         latest_ping = (
@@ -419,15 +457,12 @@ def dashboard_summary(
             .first()
         )
         if latest_ping:
-            evacuee = (
-                db.query(models.Evacuee).filter(models.Evacuee.id == t.assigned_evacuee_id).first()
-            )
             tracker_list.append(
                 {
                     "tracker_id": t.id,
                     "device_id": t.device_id,
                     "evacuee_id": t.assigned_evacuee_id,
-                    "evacuee_name": evacuee.full_name if evacuee else None,
+                    "evacuee_name": names.get(t.assigned_evacuee_id),
                     "latitude": latest_ping.latitude,
                     "longitude": latest_ping.longitude,
                     "timestamp": latest_ping.timestamp.isoformat(),
@@ -1164,11 +1199,11 @@ def bl_faces_encode(payload: BLFaceImages, user=_BLDepends(auth.get_current_user
     import base64
     import io
 
-    import numpy as np
     from PIL import Image
 
     try:
         import face_recognition
+        import numpy as np
     except ImportError:
         raise _BLHTTPException(  # noqa: B904
             status_code=503, detail="Face recognition is not installed on the server."
@@ -1908,8 +1943,13 @@ app.include_router(resident.router)
 @app.middleware("http")
 async def _bl_no_cache(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/static/app/"):
+    path = request.url.path
+    if path.startswith("/static/app/"):
         response.headers["Cache-Control"] = "no-cache"
+    elif path.startswith("/static/") and not path.endswith(".html"):
+        # Fonts and images rarely change (and the logo has a ?v= version),
+        # so browsers can keep them for a week instead of asking again on every page.
+        response.headers["Cache-Control"] = "public, max-age=604800"
     return response
 
 
@@ -1967,3 +2007,6 @@ app.include_router(camera_status.router)
 import recognition_timing
 
 app.include_router(recognition_timing.router)
+
+# ---- AiVacuwise: indexes for the most frequent dashboard queries (safe to run every start) ----
+import db_indexes  # noqa: E402, F401

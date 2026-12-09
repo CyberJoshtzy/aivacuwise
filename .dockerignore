@@ -9,3 +9,9 @@ __pycache__/
 tests/
 entrance_client/
 .git/
+# Not needed on the cloud server (keeps the upload and image small)
+docs/
+scripts/
+pi_camera/
+.github/
+*.md
