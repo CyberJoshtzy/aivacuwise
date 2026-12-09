@@ -64,7 +64,7 @@
     </div>
   </main>
 </div>
-<script src="app.js?v=56"></script>
+<script src="app.js?v=57"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth();
@@ -136,7 +136,7 @@
         : 'Entrance webcam off<small>' + (row ? 'Last seen ' + BL.ago(row.last_seen) + '. ' : '') + 'Check that the webcam at this entrance is plugged in and its small computer (Raspberry Pi) is turned on. It starts by itself in about 1 minute.</small>';
   }
   $('centerSel').addEventListener('change', loadCam);
-  setInterval(loadCam, 10000);
+  setInterval(() => { if (!document.hidden) loadCam(); }, 10000);
 
   applyCenter();
   loadCam();

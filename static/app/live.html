@@ -148,7 +148,7 @@ body.tv .res { max-height: none; }
     </div>
   </main>
 </div>
-<script src="app.js?v=56"></script>
+<script src="app.js?v=57"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth();
@@ -453,7 +453,7 @@ body.tv .res { max-height: none; }
     });
   });
   loadSms();
-  setInterval(loadSms, 5000);
+  setInterval(() => { if (!document.hidden) loadSms(); }, 5000); // skip while the tab is hidden
 
   // Entrance camera on/off, from the heartbeat the Raspberry Pi sends every 15 seconds
   function showCam() {
@@ -480,7 +480,7 @@ body.tv .res { max-height: none; }
     showCam();
   }
   loadCam();
-  setInterval(loadCam, 10000);
+  setInterval(() => { if (!document.hidden) loadCam(); }, 10000);
 
   BL.connectLive(() => { load(); loadSms(); }, $('live'));
 })();
