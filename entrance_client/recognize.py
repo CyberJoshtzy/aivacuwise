@@ -71,9 +71,14 @@ def parse_faces(rows):
                 vec = None
         if eid is None or not isinstance(vec, list) or len(vec) != 128:
             continue
-        ids.append(int(eid))
-        names.append(name)
-        vecs.append(np.array(vec, dtype=np.float64))
+        # Newer servers also send one signature per pre-registration photo (left, front, right).
+        # Each one is kept, so a side-angle walk-by is compared with that person's side photo.
+        extra = row.get("embeddings") if isinstance(row.get("embeddings"), list) else []
+        for v in extra or [vec]:
+            if isinstance(v, list) and len(v) == 128:
+                ids.append(int(eid))
+                names.append(name)
+                vecs.append(np.array(v, dtype=np.float64))
     return ids, names, vecs
 
 
@@ -322,9 +327,11 @@ def main():
                     dist = face_recognition.face_distance(vecs, enc)
                     order = np.argsort(dist)
                     i = int(order[0])
-                    # Clear winner: the best match must also beat the next-closest person
-                    # by a margin, so two similar-looking residents are not confused.
-                    clear = len(dist) < 2 or dist[order[1]] - dist[i] >= margin
+                    # Clear winner: the best match must also beat the next-closest OTHER person
+                    # by a margin, so two similar-looking residents are not confused. (A person can
+                    # have several signatures, one per photo; those do not count against them.)
+                    others = [dist[k] for k in order[1:] if ids[k] != ids[i]]
+                    clear = not others or others[0] - dist[i] >= margin
                     if dist[i] <= tolerance and clear:
                         eid, name = ids[i], names[i]
                         n, seen = streak.get(eid, (0, 0.0))

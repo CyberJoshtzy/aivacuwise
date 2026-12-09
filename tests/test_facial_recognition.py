@@ -53,3 +53,29 @@ def test_facial_embedding_rejects_unknown_evacuee(client, staff_headers):
         headers=staff_headers,
     )
     assert resp.status_code == 404
+
+
+def test_per_angle_signatures_are_stored_and_returned(client, staff_headers, evacuee):
+    avg, left, front, right = [0.1] * 128, [0.2] * 128, [0.3] * 128, [0.4] * 128
+    resp = client.post(
+        f"/evacuees/{evacuee['id']}/facial_embedding",
+        json={"embedding": avg, "embeddings": [left, front, right]},
+        headers=staff_headers,
+    )
+    assert resp.status_code in (200, 201), resp.text
+
+    faces = client.get("/evacuees/enrolled_faces", headers=staff_headers).json()
+    mine = [f for f in faces if f["evacuee_id"] == evacuee["id"]][0]
+    assert mine["embedding"] == avg  # older entrance cameras keep using the average
+    assert mine["embeddings"] == [avg, left, front, right]
+
+
+def test_old_single_signature_still_listed_as_one(client, staff_headers, evacuee):
+    client.post(
+        f"/evacuees/{evacuee['id']}/facial_embedding",
+        json={"embedding": [0.5] * 128},
+        headers=staff_headers,
+    )
+    faces = client.get("/evacuees/enrolled_faces", headers=staff_headers).json()
+    mine = [f for f in faces if f["evacuee_id"] == evacuee["id"]][0]
+    assert mine["embeddings"] == [[0.5] * 128]

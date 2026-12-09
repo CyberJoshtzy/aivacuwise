@@ -644,7 +644,12 @@ def set_facial_embedding(
     evacuee = db.query(models.Evacuee).filter(models.Evacuee.id == evacuee_id).first()
     if not evacuee:
         raise HTTPException(status_code=404, detail="Evacuee not found")
-    evacuee.facial_embedding = json.dumps(payload.embedding)
+    angles = [v for v in (payload.embeddings or []) if len(v) == len(payload.embedding)]
+    # Stored as one list (old format) or, with per-angle signatures, as a list of lists:
+    # the averaged signature first, then one per photo. GET /evacuees/enrolled_faces reads both.
+    evacuee.facial_embedding = json.dumps(
+        [payload.embedding, *angles] if angles else payload.embedding
+    )
     evacuee.identification_method = "facial_recognition"
     db.commit()
     return {"evacuee_id": evacuee_id, "status": "embedding saved"}
@@ -656,10 +661,20 @@ def enrolled_faces(db: Session = Depends(get_db), current_user=Depends(auth.get_
     result = []
     for e in evacuees:
         try:
-            embedding = json.loads(e.facial_embedding)
+            stored = json.loads(e.facial_embedding)
         except (TypeError, ValueError):
             continue
-        result.append({"evacuee_id": e.id, "full_name": e.full_name, "embedding": embedding})
+        if not isinstance(stored, list) or not stored:
+            continue
+        vectors = stored if isinstance(stored[0], list) else [stored]
+        result.append(
+            {
+                "evacuee_id": e.id,
+                "full_name": e.full_name,
+                "embedding": vectors[0],
+                "embeddings": vectors,
+            }
+        )
     return result
 
 
@@ -1279,6 +1294,9 @@ def bl_faces_encode(payload: BLFaceImages, user=_BLDepends(auth.get_current_user
         "photos": photos,
         "max_distance": round(worst, 3),
         "embedding": [float(x) for x in np.mean(encodings, axis=0)] if ok else None,
+        # One signature per photo: a side-angle walk-by matches its own side photo better
+        # than the average of all three.
+        "embeddings": [[float(x) for x in enc] for enc in encodings] if ok else None,
     }
 
 

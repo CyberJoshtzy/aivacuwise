@@ -60,9 +60,12 @@ def load_enrolled():
                 vec = json.loads(vec)
             except ValueError:
                 vec = None
-        if isinstance(vec, list) and len(vec) == 128:
-            names.append(row.get("full_name") or row.get("name") or "Evacuee #%s" % row.get("id"))
-            vecs.append(np.array(vec, dtype=np.float64))
+        name = row.get("full_name") or row.get("name") or "Evacuee #%s" % row.get("id")
+        extra = row.get("embeddings") if isinstance(row.get("embeddings"), list) else []
+        for v in extra or [vec]:  # one signature per photo when the server sends them
+            if isinstance(v, list) and len(v) == 128:
+                names.append(name)
+                vecs.append(np.array(v, dtype=np.float64))
     return names, vecs
 
 
@@ -171,7 +174,13 @@ def score(encoded, names, vecs, tolerance, margin):
             predicted, best, second = NO_FACE, None, None
         else:
             dist = face_recognition.face_distance(vecs, enc) if vecs else []
-            predicted, best, second = decide(list(dist), names, tolerance, margin)
+            closest = {}  # each person's closest signature (a person can have one per photo)
+            for n, d in zip(names, dist):  # noqa: B905
+                closest[n] = min(float(d), closest.get(n, float("inf")))
+            people = list(closest)
+            predicted, best, second = decide(
+                [closest[n] for n in people], people, tolerance, margin
+            )
         rows.append(
             {
                 "photo": f,
@@ -214,10 +223,14 @@ def main():
     a = ap.parse_args()
 
     names, vecs = load_enrolled()
-    print("Enrolled faces on the server: %d (%s)" % (len(names), ", ".join(names) or "none"))
+    people_names = sorted(set(names))
+    print(
+        "Enrolled people on the server: %d (%s), %d face signatures"
+        % (len(people_names), ", ".join(people_names) or "none", len(names))
+    )
     if not names:
         sys.exit("No enrolled faces yet. Pre-register at least one person first.")
-    people = list_people(a.folder, names)
+    people = list_people(a.folder, people_names)
     if not people:
         sys.exit("No photos found. Put them in one sub-folder per person inside %s." % a.folder)
     print("Reading %d photos..." % sum(len(p[3]) for p in people))
