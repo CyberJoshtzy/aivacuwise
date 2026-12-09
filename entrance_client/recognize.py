@@ -222,6 +222,10 @@ def main():
     ids, names, vecs, where = [], [], [], {}
     last_load = 0.0
     last_action = {}  # evacuee id -> time of last check-in/transfer
+    streak = {}  # evacuee id -> (frames in a row matched to them, time of the last such frame)
+    tolerance = getattr(config, "MATCH_TOLERANCE", 0.5)
+    margin = getattr(config, "MATCH_MARGIN", 0.06)
+    confirm = max(1, int(getattr(config, "CONFIRM_FRAMES", 2)))
     scale = config.FRAME_SCALE
     last_beat = 0.0  # last "camera is running" report to the server
     # Speed measurement (thesis Chapter 4): when did the current run of frames with a face begin?
@@ -316,9 +320,23 @@ def main():
                 shown = label
                 if vecs:
                     dist = face_recognition.face_distance(vecs, enc)
-                    i = int(np.argmin(dist))
-                    if dist[i] <= config.MATCH_TOLERANCE:
+                    order = np.argsort(dist)
+                    i = int(order[0])
+                    # Clear winner: the best match must also beat the next-closest person
+                    # by a margin, so two similar-looking residents are not confused.
+                    clear = len(dist) < 2 or dist[order[1]] - dist[i] >= margin
+                    if dist[i] <= tolerance and clear:
                         eid, name = ids[i], names[i]
+                        n, seen = streak.get(eid, (0, 0.0))
+                        n = n + 1 if t_cap - seen <= 1.0 else 1
+                        streak[eid] = (n, t_cap)
+                    else:
+                        eid, n = None, 0
+                    if eid is not None and n < confirm:
+                        # Matched in this frame only: wait for the next frame(s) to agree.
+                        label, color = "Checking... (%.2f)" % dist[i], (0, 170, 220)
+                        shown = "Checking..."
+                    elif eid is not None:
                         label, color = "%s (%.2f)" % (name, dist[i]), (0, 170, 0)
                         shown = name
                         if now - last_action.get(eid, 0) > config.CHECKIN_COOLDOWN_SECONDS:

@@ -17,8 +17,17 @@ EVACUATION_CENTER_ID = 2
 #            Module 3 (used for pre-registration) also shows up as a camera there.
 CAMERA_INDEX = 0
 
-# Face match strictness. 0.6 is the face_recognition default; lower is stricter.
-MATCH_TOLERANCE = 0.6
+# Face match strictness: lower is stricter. 0.6 (the library default) let a different
+# person match an enrolled face, so 0.5 is used. Tune it with the numbers shown on the preview.
+MATCH_TOLERANCE = 0.5
+
+# The best match must be this much closer than the next-closest registered person,
+# so two similar-looking people are not mixed up.
+MATCH_MARGIN = 0.06
+
+# How many frames in a row must agree on the same person before they are checked in.
+# One frame alone can be fooled by blur or a side angle; 2 adds only a fraction of a second.
+CONFIRM_FRAMES = 2
 
 # Do not check the same person in again within this many seconds.
 CHECKIN_COOLDOWN_SECONDS = 300
