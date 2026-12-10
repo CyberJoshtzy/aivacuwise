@@ -365,7 +365,8 @@ def main():
     ids, names, vecs, where = [], [], [], {}
     last_load = 0.0
     last_action = {}  # evacuee id -> time of last check-in/transfer
-    streak = {}  # evacuee id -> (frames in a row matched to them, time of the last such frame)
+    streak = {}  # evacuee id -> (checked frames in a row matched to them, number of the last such frame)
+    frame_no = 0  # counts the frames the face check has finished
     tolerance = getattr(config, "MATCH_TOLERANCE", 0.5)
     margin = getattr(config, "MATCH_MARGIN", 0.06)
     confirm = max(1, int(getattr(config, "CONFIRM_FRAMES", 2)))
@@ -467,6 +468,7 @@ def main():
                 time.sleep(0.005)
                 continue
             last_seq = seq
+            frame_no += 1
             locs, encs = finder(frame)
             t_done = time.time()
             frame_ms = (t_done - t_cap) * 1000
@@ -487,9 +489,12 @@ def main():
                     clear = not others or others[0] - dist[i] >= margin
                     if dist[i] <= tolerance and clear:
                         eid, name = ids[i], names[i]
-                        n, seen = streak.get(eid, (0, 0.0))
-                        n = n + 1 if t_cap - seen <= 1.0 else 1
-                        streak[eid] = (n, t_cap)
+                        # Count CHECKED frames, not seconds: with many faces in view one check can
+                        # take over a second, and a time limit would keep resetting the count, leaving
+                        # everyone on "Checking...". One frame in between may miss (blur, a turn).
+                        n, last_no = streak.get(eid, (0, -9))
+                        n = n + 1 if frame_no - last_no <= 2 else 1
+                        streak[eid] = (n, frame_no)
                     else:
                         eid, n = None, 0
                         if t_cap - last_why >= 2.0:  # explains "Not registered" in the service log
