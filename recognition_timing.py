@@ -16,7 +16,7 @@ difference between the Pi and the laptop cannot distort them.
 
 import csv
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -175,9 +175,9 @@ def timings_csv(db: Session = Depends(get_db), user=Depends(auth.get_current_use
             "Evacuee",
             "Evacuation center",
             "Action",
-            "Face seen (Pi time, UTC)",
-            "Recognized (Pi time, UTC)",
-            "Saved (Pi time, UTC)",
+            "Face seen (Philippine time)",
+            "Recognized (Philippine time)",
+            "Saved (Philippine time)",
             "Recognition time (s)",
             "Processing time of matching frame (ms)",
             "Saving time (s)",
@@ -188,7 +188,10 @@ def timings_csv(db: Session = Depends(get_db), user=Depends(auth.get_current_use
         ]
     )
     n = 0
-    fmt = lambda d: d.strftime("%H:%M:%S.%f")[:-3] if d else ""  # noqa: E731
+    # Times are stored in UTC; the file shows Philippine time (UTC+8, no daylight saving)
+    # as a full date and time that Excel and Google Sheets read as a date-time.
+    ph = timedelta(hours=8)
+    fmt = lambda d: (d + ph).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] if d else ""  # noqa: E731
     for r in rows:
         if r.center_id not in allowed:
             continue
@@ -196,7 +199,7 @@ def timings_csv(db: Session = Depends(get_db), user=Depends(auth.get_current_use
         w.writerow(
             [
                 n,
-                r.created_at.strftime("%Y-%m-%d") if r.created_at else "",
+                (r.created_at + ph).strftime("%Y-%m-%d") if r.created_at else "",
                 names.get(r.evacuee_id, "Evacuee #%s" % r.evacuee_id),
                 centers.get(r.center_id, "Center #%s" % r.center_id),
                 "Check-in" if r.action == "check_in" else "Transfer",
