@@ -47,7 +47,7 @@ def test_csv_download_has_one_row_per_measurement(client, staff_headers, evacuee
     resp = client.get("/recognition/timings.csv", headers=staff_headers)
     assert resp.status_code == 200, resp.text
     lines = [x for x in resp.text.lstrip("﻿").splitlines() if x.strip()]
-    assert lines[0].startswith("No.,Date,Evacuee")
+    assert lines[0].startswith("No.,Day,Date,Face detected (time)")
     assert len(lines) == 3  # header + 2 measurements
     assert "Juan Dela Cruz" in lines[1]
 
@@ -73,6 +73,26 @@ def test_csv_shows_philippine_time(client, staff_headers, evacuee, center):
     _report(client, staff_headers, evacuee["id"], center["id"], t0, t0 + 0.5, t0 + 0.6)
     resp = client.get("/recognition/timings.csv", headers=staff_headers)
     text = resp.text.lstrip("﻿")
-    assert "Face seen (Philippine time)" in text
-    assert "2026-12-10 16:00:00.000" in text
-    assert "2026-12-10 16:00:00.600" in text
+    assert "Face detected (time)" in text
+    assert 'Thursday,"December 10, 2026",4:00:00.000 PM,4:00:00.500 PM,4:00:00.600 PM' in text
+
+
+def test_xlsx_download_is_a_real_spreadsheet_with_philippine_times(
+    client, staff_headers, evacuee, center
+):
+    import io
+    import zipfile
+
+    t0 = 1796889600.0  # 2026-12-10 08:00:00 UTC = 4:00 PM Philippine time
+    _report(client, staff_headers, evacuee["id"], center["id"], t0, t0 + 0.5, t0 + 0.6)
+    resp = client.get("/recognition/timings.xlsx", headers=staff_headers)
+    assert resp.status_code == 200, resp.text
+    assert "spreadsheetml" in resp.headers["content-type"]
+    z = zipfile.ZipFile(io.BytesIO(resp.content))
+    sheet = z.read("xl/worksheets/sheet1.xml").decode()
+    styles = z.read("xl/styles.xml").decode()
+    assert "Juan Dela Cruz" in sheet
+    assert "Thursday" in sheet and "December 10, 2026" in sheet
+    assert "4:00:00.000 PM" in sheet and "4:00:00.600 PM" in sheet
+    assert "Face recognized (time)" in sheet
+    assert styles
