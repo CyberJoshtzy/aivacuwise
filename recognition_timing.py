@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 import auth
 import models
 from database import engine, get_db
+from xlsx_writer import build_xlsx
 
 router = APIRouter()
 _meta = MetaData()
@@ -160,52 +161,51 @@ def latest_timings(center_id: int, db: Session = Depends(get_db), user=Depends(a
     return out
 
 
-@router.get("/recognition/timings.csv")
-def timings_csv(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+HEADERS = [
+    "No.",
+    "Date",
+    "Evacuee",
+    "Evacuation center",
+    "Action",
+    "Face seen (Philippine time)",
+    "Recognized (Philippine time)",
+    "Saved (Philippine time)",
+    "Recognition time (s)",
+    "Processing time of matching frame (ms)",
+    "Saving time (s)",
+    "Total time (s)",
+    "Match distance (lower = closer match)",
+    "Camera resolution",
+    "Frame scale",
+]
+WIDTHS = [6, 12, 28, 26, 10, 30, 30, 30, 12, 14, 12, 12, 14, 12, 10]
+
+# Times are stored in UTC. The files show Philippine time (UTC+8, no daylight saving): the
+# moments the ENTRANCE CAMERA first saw, recognized and checked in each evacuee.
+PH = timedelta(hours=8)
+
+
+def _timing_rows(db, user):
+    """One row per automatic check-in or transfer, with the times as Philippine datetimes."""
     allowed = _allowed_centers(db, user)
     rows = db.execute(select(timings).order_by(timings.c.id)).all()
     names = {e.id: e.full_name for e in db.query(models.Evacuee).all()}
     centers = {c.id: c.name for c in db.query(models.EvacuationCenter).all()}
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(
-        [
-            "No.",
-            "Date",
-            "Evacuee",
-            "Evacuation center",
-            "Action",
-            "Face seen (Philippine time)",
-            "Recognized (Philippine time)",
-            "Saved (Philippine time)",
-            "Recognition time (s)",
-            "Processing time of matching frame (ms)",
-            "Saving time (s)",
-            "Total time (s)",
-            "Match distance (lower = closer match)",
-            "Camera resolution",
-            "Frame scale",
-        ]
-    )
-    n = 0
-    # Times are stored in UTC; the file shows Philippine time (UTC+8, no daylight saving)
-    # as a full date and time that Excel and Google Sheets read as a date-time.
-    ph = timedelta(hours=8)
-    fmt = lambda d: (d + ph).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] if d else ""  # noqa: E731
+    ph = lambda d: d + PH if d else None  # noqa: E731
+    out = []
     for r in rows:
         if r.center_id not in allowed:
             continue
-        n += 1
-        w.writerow(
+        out.append(
             [
-                n,
-                (r.created_at + ph).strftime("%Y-%m-%d") if r.created_at else "",
+                len(out) + 1,
+                (r.created_at + PH).strftime("%Y-%m-%d") if r.created_at else "",
                 names.get(r.evacuee_id, "Evacuee #%s" % r.evacuee_id),
                 centers.get(r.center_id, "Center #%s" % r.center_id),
                 "Check-in" if r.action == "check_in" else "Transfer",
-                fmt(r.face_seen_at),
-                fmt(r.recognized_at),
-                fmt(r.saved_at),
+                ph(r.face_seen_at),
+                ph(r.recognized_at),
+                ph(r.saved_at),
                 r.recognition_s,
                 r.frame_ms,
                 r.save_s,
@@ -215,7 +215,36 @@ def timings_csv(db: Session = Depends(get_db), user=Depends(auth.get_current_use
                 r.frame_scale,
             ]
         )
-    data = "﻿" + buf.getvalue()  # BOM so Excel opens it as UTF-8
+    return out
+
+
+@router.get("/recognition/timings.xlsx")
+def timings_xlsx(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    """The same measurements as an Excel file; the times are real date-time cells,
+    shown like "Dec 10, 2026 5:15:42.318 PM"."""
+    data = build_xlsx(
+        HEADERS,
+        _timing_rows(db, user),
+        widths=WIDTHS,
+        sheet_name="Recognition times",
+        date_format="mmm d, yyyy h:mm:ss.000 AM/PM",
+    )
+    return StreamingResponse(
+        iter([data]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="recognition_times.xlsx"'},
+    )
+
+
+@router.get("/recognition/timings.csv")
+def timings_csv(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(HEADERS)
+    fmt = lambda d: d.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] if d else ""  # noqa: E731
+    for row in _timing_rows(db, user):
+        w.writerow([fmt(v) if isinstance(v, datetime) else v for v in row])
+    data = "\ufeff" + buf.getvalue()  # BOM so Excel opens it as UTF-8
     return StreamingResponse(
         iter([data]),
         media_type="text/csv",

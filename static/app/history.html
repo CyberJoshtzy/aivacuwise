@@ -150,14 +150,15 @@ table.data td { vertical-align: middle; }
   BL.connectLive(() => load(), null);
 })();
 
-// Recognition speed measurements from the entrance camera, as a CSV file Excel can open.
+// Recognition speed measurements from the entrance camera, as an Excel (.xlsx) file.
+// Times are when the entrance camera saw, recognized and checked in each evacuee (Philippine time).
 document.getElementById('dlSpeed').addEventListener('click', async function () {
   const b = this; b.disabled = true; b.textContent = 'Preparing file...';
   try {
-    const r = await fetch('/recognition/timings.csv', { headers: { Authorization: 'Bearer ' + BL.token() } });
+    const r = await fetch('/recognition/timings.xlsx', { headers: { Authorization: 'Bearer ' + BL.token() } });
     if (!r.ok) throw new Error('Could not download the file.');
     const url = URL.createObjectURL(await r.blob());
-    const a = document.createElement('a'); a.href = url; a.download = 'recognition_times.csv'; document.body.appendChild(a); a.click(); a.remove();
+    const a = document.createElement('a'); a.href = url; a.download = 'recognition_times.xlsx'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   } catch (e) { BL.toast(e.message); }
   finally { b.disabled = false; b.textContent = 'Download recognition times (Excel)'; }

@@ -76,3 +76,24 @@ def test_csv_shows_philippine_time(client, staff_headers, evacuee, center):
     assert "Face seen (Philippine time)" in text
     assert "2026-12-10 16:00:00.000" in text
     assert "2026-12-10 16:00:00.600" in text
+
+
+def test_xlsx_download_is_a_real_spreadsheet_with_philippine_times(
+    client, staff_headers, evacuee, center
+):
+    import io
+    import zipfile
+
+    t0 = 1796889600.0  # 2026-12-10 08:00:00 UTC = 4:00 PM Philippine time
+    _report(client, staff_headers, evacuee["id"], center["id"], t0, t0 + 0.5, t0 + 0.6)
+    resp = client.get("/recognition/timings.xlsx", headers=staff_headers)
+    assert resp.status_code == 200, resp.text
+    assert "spreadsheetml" in resp.headers["content-type"]
+    z = zipfile.ZipFile(io.BytesIO(resp.content))
+    sheet = z.read("xl/worksheets/sheet1.xml").decode()
+    styles = z.read("xl/styles.xml").decode()
+    assert "Juan Dela Cruz" in sheet
+    assert "Face seen (Philippine time)" in sheet
+    assert "AM/PM" in styles
+    # 2026-12-10 16:00:00 as an Excel date serial number
+    assert "<v>46366.6666666667</v>" in sheet
