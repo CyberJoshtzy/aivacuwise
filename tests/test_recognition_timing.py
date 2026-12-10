@@ -65,3 +65,14 @@ def test_needs_sign_in(client, center):
     client.headers.pop("Authorization", None)  # the client fixture signs in by default
     resp = client.get("/recognition/timings.csv")
     assert resp.status_code == 401
+
+
+def test_csv_shows_philippine_time(client, staff_headers, evacuee, center):
+    # 2026-12-10 08:00:00 UTC is 4:00 PM in the Philippines.
+    t0 = 1796889600.0
+    _report(client, staff_headers, evacuee["id"], center["id"], t0, t0 + 0.5, t0 + 0.6)
+    resp = client.get("/recognition/timings.csv", headers=staff_headers)
+    text = resp.text.lstrip("﻿")
+    assert "Face seen (Philippine time)" in text
+    assert "2026-12-10 16:00:00.000" in text
+    assert "2026-12-10 16:00:00.600" in text
