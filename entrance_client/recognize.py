@@ -360,6 +360,7 @@ def main():
 
     grabber = Grabber(cam, stream)
     last_seq = 0
+    last_why = 0.0  # last "why not matched" line in the log (at most one every 2 seconds)
 
     ids, names, vecs, where = [], [], [], {}
     last_load = 0.0
@@ -491,6 +492,15 @@ def main():
                         streak[eid] = (n, t_cap)
                     else:
                         eid, n = None, 0
+                        if t_cap - last_why >= 2.0:  # explains "Not registered" in the service log
+                            last_why = t_cap
+                            j = next((k for k in order[1:] if ids[k] != ids[i]), None)
+                            if dist[i] > tolerance:
+                                why = "closest is %s at %.3f, above MATCH_TOLERANCE %.2f" % (names[i], dist[i], tolerance)
+                            else:
+                                why = "%s at %.3f and %s at %.3f are too close to tell apart (MATCH_MARGIN %.2f)" % (
+                                    names[i], dist[i], names[j], dist[j], margin)
+                            print("Not matched: " + why)
                     if eid is not None and n < confirm:
                         # Matched in this frame only: wait for the next frame(s) to agree.
                         label, color = "Checking... (%.2f)" % dist[i], (0, 170, 220)
