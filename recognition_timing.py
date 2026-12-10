@@ -163,53 +163,63 @@ def latest_timings(center_id: int, db: Session = Depends(get_db), user=Depends(a
 
 HEADERS = [
     "No.",
+    "Day",
     "Date",
+    "Face detected (time)",
+    "Face recognized (time)",
+    "Checked in (time)",
     "Evacuee",
     "Evacuation center",
     "Action",
-    "Face seen (Philippine time)",
-    "Recognized (Philippine time)",
-    "Saved (Philippine time)",
     "Recognition time (s)",
-    "Processing time of matching frame (ms)",
     "Saving time (s)",
     "Total time (s)",
+    "Processing time of matching frame (ms)",
     "Match distance (lower = closer match)",
     "Camera resolution",
     "Frame scale",
 ]
-WIDTHS = [6, 12, 28, 26, 10, 30, 30, 30, 12, 14, 12, 12, 14, 12, 10]
+WIDTHS = [6, 12, 20, 22, 22, 22, 30, 26, 10, 12, 12, 12, 14, 14, 12, 10]
 
 # Times are stored in UTC. The files show Philippine time (UTC+8, no daylight saving): the
-# moments the ENTRANCE CAMERA first saw, recognized and checked in each evacuee.
+# exact moments the ENTRANCE CAMERA detected, recognized and checked in each evacuee
+# during the evacuation (not pre-registration).
 PH = timedelta(hours=8)
 
 
+def _clock(d):
+    """5:15:41.402 PM"""
+    return (d.strftime("%I:%M:%S.%f")[:-3] + d.strftime(" %p")).lstrip("0") if d else ""
+
+
 def _timing_rows(db, user):
-    """One row per automatic check-in or transfer, with the times as Philippine datetimes."""
+    """One row per automatic check-in or transfer, in Philippine time."""
     allowed = _allowed_centers(db, user)
     rows = db.execute(select(timings).order_by(timings.c.id)).all()
     names = {e.id: e.full_name for e in db.query(models.Evacuee).all()}
     centers = {c.id: c.name for c in db.query(models.EvacuationCenter).all()}
-    ph = lambda d: d + PH if d else None  # noqa: E731
     out = []
     for r in rows:
         if r.center_id not in allowed:
             continue
+        seen, rec, saved = (r.face_seen_at, r.recognized_at, r.saved_at)
+        seen, rec, saved = (d + PH if d else None for d in (seen, rec, saved))
+        day = saved or rec or seen or (r.created_at + PH if r.created_at else None)
         out.append(
             [
                 len(out) + 1,
-                (r.created_at + PH).strftime("%Y-%m-%d") if r.created_at else "",
+                day.strftime("%A") if day else "",
+                (day.strftime("%B ") + str(day.day) + day.strftime(", %Y")) if day else "",
+                _clock(seen),
+                _clock(rec),
+                _clock(saved),
                 names.get(r.evacuee_id, "Evacuee #%s" % r.evacuee_id),
                 centers.get(r.center_id, "Center #%s" % r.center_id),
                 "Check-in" if r.action == "check_in" else "Transfer",
-                ph(r.face_seen_at),
-                ph(r.recognized_at),
-                ph(r.saved_at),
                 r.recognition_s,
-                r.frame_ms,
                 r.save_s,
                 r.total_s,
+                r.frame_ms,
                 r.distance,
                 "%sx%s" % (r.width, r.height) if r.width and r.height else "",
                 r.frame_scale,
@@ -220,14 +230,13 @@ def _timing_rows(db, user):
 
 @router.get("/recognition/timings.xlsx")
 def timings_xlsx(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
-    """The same measurements as an Excel file; the times are real date-time cells,
-    shown like "Dec 10, 2026 5:15:42.318 PM"."""
+    """The same measurements as an Excel file: day, date and exact clock times, e.g.
+    Thursday | December 10, 2026 | 5:15:41.402 PM."""
     data = build_xlsx(
         HEADERS,
         _timing_rows(db, user),
         widths=WIDTHS,
         sheet_name="Recognition times",
-        date_format="mmm d, yyyy h:mm:ss.000 AM/PM",
     )
     return StreamingResponse(
         iter([data]),
@@ -241,9 +250,8 @@ def timings_csv(db: Session = Depends(get_db), user=Depends(auth.get_current_use
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(HEADERS)
-    fmt = lambda d: d.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] if d else ""  # noqa: E731
     for row in _timing_rows(db, user):
-        w.writerow([fmt(v) if isinstance(v, datetime) else v for v in row])
+        w.writerow(row)
     data = "\ufeff" + buf.getvalue()  # BOM so Excel opens it as UTF-8
     return StreamingResponse(
         iter([data]),
