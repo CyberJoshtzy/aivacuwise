@@ -29,6 +29,10 @@ MATCH_MARGIN = 0.06
 # One frame alone can be fooled by blur or a side angle; 2 adds only a fraction of a second.
 CONFIRM_FRAMES = 2
 
+# Dim light: when the picture's average brightness (0 to 255) is below this, it is evened out
+# (CLAHE) before faces are matched. 0 turns this off.
+LOW_LIGHT_LEVEL = 90
+
 # Do not check the same person in again within this many seconds.
 CHECKIN_COOLDOWN_SECONDS = 300
 

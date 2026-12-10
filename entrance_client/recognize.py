@@ -1,8 +1,12 @@
 """AiVacuwise entrance camera: recognizes registered evacuees walking past and checks them in.
 
-Same approach as the Raspberry Pi's recognize.py: face_recognition (dlib), 0.6 tolerance,
-cooldown per person, enrolled faces reloaded every minute. If a recognized person is already
+face_recognition (dlib) with MATCH_TOLERANCE, MATCH_MARGIN and CONFIRM_FRAMES from config.py,
+a cooldown per person, and enrolled faces reloaded every minute. If a recognized person is already
 checked in at a different center, a transfer is recorded instead of a plain check-in.
+
+For speed and accuracy: the webcam is read in its own thread (smooth TV picture), the face work
+runs in a helper process, faces are found in a smaller copy but read from the full picture, and
+dim pictures are brightened (CLAHE) before matching.
 
 Run:  ~/aivacuwise/venv/bin/python recognize.py      Stop: press q in the window, or Ctrl+C.
 """
@@ -143,7 +147,7 @@ class Stream:
 
     def push(self, frame):
         now = time.time()
-        if now - self.last < 0.1:  # about 10 pictures per second is enough for the TV
+        if now - self.last < 0.066:  # about 15 pictures per second keeps the TV smooth
             return
         self.last = now
         h, w = frame.shape[:2]
@@ -157,6 +161,135 @@ class Stream:
                 self.jpeg = buf.tobytes()
                 self.count += 1
                 self.cond.notify_all()
+
+
+class Grabber:
+    """Reads the webcam in its own thread, so the TV picture stays smooth (about 10 to 15
+    pictures per second) while face recognition works on the newest frame in the main loop.
+    The newest boxes and names from recognition are drawn on every picture sent to the TV."""
+
+    def __init__(self, cam, stream):
+        import threading
+
+        self.cam, self.stream = cam, stream
+        self.lock = threading.Lock()
+        self.frame, self.t, self.seq = None, 0.0, 0
+        self.marks, self.marks_t = [], 0.0  # [(box (top, right, bottom, left), text, color)]
+        self.view = None  # newest picture with boxes, for the preview window
+        self.running = True
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        try:
+            self._loop()
+        except Exception as exc:  # noqa: BLE001  (keep the reason in the service log)
+            print("Camera reading stopped: %s" % exc)
+
+    def _loop(self):
+        last_show = 0.0
+        while self.running:
+            ok, frame = self.cam.read()
+            if not ok:
+                time.sleep(0.02)
+                continue
+            now = time.time()
+            with self.lock:
+                self.frame, self.t, self.seq = frame, now, self.seq + 1
+                marks = self.marks if now - self.marks_t < 1.5 else []  # old boxes fade out
+            if now - last_show >= 0.066:  # about 15 pictures per second for the TV and window
+                last_show = now
+                view = frame.copy()
+                draw_marks(view, marks)
+                self.view = view
+                if self.stream:
+                    self.stream.push(view)
+
+    def latest(self):
+        with self.lock:
+            return self.seq, self.frame, self.t
+
+    def set_marks(self, marks):
+        with self.lock:
+            self.marks, self.marks_t = marks, time.time()
+
+
+def draw_marks(frame, marks):
+    """Face boxes with a name tag, sized for the picture's width."""
+    big = max(1.0, frame.shape[1] / 1280)
+    for (t, r, b, l), text, color in marks:  # noqa: E741
+        th, fs = int(3 * big), 0.8 * big
+        tw = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, fs, th)[0][0]
+        cv2.rectangle(frame, (l, t), (r, b), color, th)
+        cv2.rectangle(frame, (l, b), (max(r, l + tw + 14), b + int(34 * big)), color, cv2.FILLED)
+        cv2.putText(frame, text, (l + 7, b + int(25 * big)), cv2.FONT_HERSHEY_SIMPLEX, fs, (255, 255, 255), th)
+
+
+def brighten_if_dark(frame):
+    """In dim light, evens out the brightness (CLAHE on the light channel) so faces keep
+    their detail; normal pictures are left unchanged. Returns (picture, was_brightened)."""
+    level = float(getattr(config, "LOW_LIGHT_LEVEL", 90))
+    small = cv2.resize(frame, (160, 90))
+    if level <= 0 or cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).mean() >= level:
+        return frame, False
+    ycc = cv2.cvtColor(frame, cv2.COLOR_BGR2YCrCb)
+    clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+    ycc[:, :, 0] = clahe.apply(ycc[:, :, 0])
+    return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2BGR), True
+
+
+def find_faces(frame, scale):
+    """Finds faces in a smaller copy (fast), then reads each face from the FULL picture:
+    a face is only about 60 pixels wide in the small copy, too few for a reliable match,
+    but 200+ pixels in the full picture. Returns (boxes in full-picture pixels, encodings)."""
+    work, _dim = brighten_if_dark(frame)
+    small = cv2.resize(work, (0, 0), fx=scale, fy=scale)
+    found = face_recognition.face_locations(np.ascontiguousarray(small[:, :, ::-1]), model="hog")
+    fh, fw = work.shape[:2]
+    locs = [
+        (max(0, int(t / scale)), min(fw - 1, int(r / scale)), min(fh - 1, int(b / scale)), max(0, int(l / scale)))
+        for t, r, b, l in found  # noqa: E741
+    ]
+    encs = face_recognition.face_encodings(np.ascontiguousarray(work[:, :, ::-1]), known_face_locations=locs)
+    return locs, encs
+
+
+def _face_worker(conn, scale):
+    """Runs in a separate process, so the heavy face work never pauses the TV picture."""
+    while True:
+        frame = conn.recv()
+        if frame is None:
+            break
+        conn.send(find_faces(frame, scale))
+
+
+class FaceFinder:
+    """find_faces() in a helper process when possible (smooth TV picture), else in-process."""
+
+    def __init__(self, scale):
+        self.scale, self.conn, self.proc = scale, None, None
+        try:
+            import multiprocessing as mp
+
+            ctx = mp.get_context("fork")
+            self.conn, child = ctx.Pipe()
+            self.proc = ctx.Process(target=_face_worker, args=(child, scale), daemon=True)
+            self.proc.start()
+        except Exception as exc:  # noqa: BLE001
+            print("Face work runs in the main process (%s)." % exc)
+            self.conn = None
+
+    def __call__(self, frame):
+        if self.conn is not None and self.proc.is_alive():
+            self.conn.send(frame)
+            return self.conn.recv()
+        return find_faces(frame, self.scale)
+
+    def close(self):
+        if self.conn is not None:
+            try:
+                self.conn.send(None)
+            except OSError:
+                pass
 
 
 def find_camera(setting):
@@ -180,6 +313,7 @@ def find_camera(setting):
 
 
 def main():
+    finder = FaceFinder(config.FRAME_SCALE)  # started first, before any other thread
     api = Backend()
     api.login()
     print(
@@ -223,6 +357,9 @@ def main():
             print("Live picture for TV Mode: http://<this Pi's address>:%d/stream.mjpg" % port)
         except OSError as exc:
             print("Live picture not shared (port %s busy: %s)" % (port, exc))
+
+    grabber = Grabber(cam, stream)
+    last_seq = 0
 
     ids, names, vecs, where = [], [], [], {}
     last_load = 0.0
@@ -324,18 +461,16 @@ def main():
                     pass  # server briefly unreachable; recognition keeps running
                 last_beat = now
 
-            ok, frame = cam.read()
-            if not ok:
-                time.sleep(0.05)
+            seq, frame, t_cap = grabber.latest()
+            if frame is None or seq == last_seq:
+                time.sleep(0.005)
                 continue
-            t_cap = time.time()
-            small = cv2.resize(frame, (0, 0), fx=scale, fy=scale)
-            rgb = np.ascontiguousarray(small[:, :, ::-1])
-            locs = face_recognition.face_locations(rgb, model="hog")
-            encs = face_recognition.face_encodings(rgb, known_face_locations=locs)
+            last_seq = seq
+            locs, encs = finder(frame)
             t_done = time.time()
             frame_ms = (t_done - t_cap) * 1000
             firsts = follow_faces(locs, t_cap)
+            marks = []
 
             for (top, right, bottom, left), enc, face_since in zip(locs, encs, firsts):  # noqa: B905
                 label, color = "Not registered", (0, 0, 220)
@@ -408,32 +543,21 @@ def main():
                                     where[eid] = config.EVACUATION_CENTER_ID
                                 else:
                                     print("Check-in failed for %s: %s" % (name, r.text[:120]))
-                if config.SHOW_PREVIEW or stream:
-                    t, r_, b, l = [int(v / scale) for v in (top, right, bottom, left)]  # noqa: E741
-                    text = label if config.SHOW_PREVIEW else shown  # TV shows the name only
-                    tw = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)[0][0]
-                    cv2.rectangle(frame, (l, t), (r_, b), color, 3)
-                    cv2.rectangle(frame, (l, b), (max(r_, l + tw + 14), b + 34), color, cv2.FILLED)
-                    cv2.putText(
-                        frame,
-                        text,
-                        (l + 7, b + 25),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.8,
-                        (255, 255, 255),
-                        2,
-                    )
+                text = label if config.SHOW_PREVIEW else shown  # TV shows the name only
+                marks.append(((top, right, bottom, left), text, color))
 
-            if stream:
-                stream.push(frame)
+            grabber.set_marks(marks)
 
-            if config.SHOW_PREVIEW:
-                cv2.imshow("AiVacuwise entrance camera (press q to stop)", frame)
+            if config.SHOW_PREVIEW and grabber.view is not None:
+                cv2.imshow("AiVacuwise entrance camera (press q to stop)", grabber.view)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
     except KeyboardInterrupt:
         pass
     finally:
+        grabber.running = False
+        finder.close()
+        time.sleep(0.1)
         cam.release()
         if config.SHOW_PREVIEW:
             cv2.destroyAllWindows()
