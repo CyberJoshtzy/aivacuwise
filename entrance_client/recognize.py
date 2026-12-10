@@ -233,12 +233,34 @@ def main():
     confirm = max(1, int(getattr(config, "CONFIRM_FRAMES", 2)))
     scale = config.FRAME_SCALE
     last_beat = 0.0  # last "camera is running" report to the server
-    # Speed measurement (thesis Chapter 4): when did the current run of frames with a face begin?
-    face_since = None  # Pi time of the first frame in the current run of frames with a face
-    last_face = 0.0  # Pi time of the newest frame with a face
-    FACE_GAP = 1.0  # a run ends after this many seconds without any face
+    # Speed measurement (thesis Chapter 4): when did THIS person's face first appear?
+    # Each face is followed from frame to frame by its position, so a bystander or the previous
+    # evacuee still in view does not make the next person's time look longer.
+    tracks = []  # [{"x", "y", "size", "first", "last"}], one per face seen recently
+    FACE_GAP = 1.0  # a face that is gone for this many seconds is forgotten
 
-    def report_timing(eid, action, resp, t_rec, t_saved, frame_ms, dist):
+    def follow_faces(locs, t):
+        """Returns, for each face in this frame, the time that face first appeared."""
+        nonlocal tracks
+        tracks = [tr for tr in tracks if t - tr["last"] <= FACE_GAP]
+        used, firsts = set(), []
+        for top, right, bottom, left in locs:
+            x, y, size = (left + right) / 2, (top + bottom) / 2, max(right - left, bottom - top)
+            best, best_d = None, None
+            for k, tr in enumerate(tracks):
+                d = ((tr["x"] - x) ** 2 + (tr["y"] - y) ** 2) ** 0.5
+                if k not in used and d <= max(size, tr["size"]) and (best_d is None or d < best_d):
+                    best, best_d = k, d
+            if best is None:
+                tracks.append({"x": x, "y": y, "size": size, "first": t, "last": t})
+                best = len(tracks) - 1
+            else:
+                tracks[best].update(x=x, y=y, size=size, last=t)
+            used.add(best)
+            firsts.append(tracks[best]["first"])
+        return firsts
+
+    def report_timing(eid, action, resp, t_rec, t_saved, frame_ms, dist, face_since):
         rec_id = None
         try:
             rec_id = resp.json().get("id")
@@ -313,14 +335,9 @@ def main():
             encs = face_recognition.face_encodings(rgb, known_face_locations=locs)
             t_done = time.time()
             frame_ms = (t_done - t_cap) * 1000
-            if locs:
-                if face_since is None or t_cap - last_face > FACE_GAP:
-                    face_since = t_cap
-                last_face = t_cap
-            elif face_since is not None and t_cap - last_face > FACE_GAP:
-                face_since = None
+            firsts = follow_faces(locs, t_cap)
 
-            for (top, right, bottom, left), enc in zip(locs, encs):  # noqa: B905
+            for (top, right, bottom, left), enc, face_since in zip(locs, encs, firsts):  # noqa: B905
                 label, color = "Not registered", (0, 0, 220)
                 shown = label
                 if vecs:
@@ -370,7 +387,7 @@ def main():
                                         "TRANSFERRED %s from center %s (match %.3f)"
                                         % (name, here, dist[i])
                                     )
-                                    report_timing(eid, "transfer", r, t_done, t_saved, frame_ms, float(dist[i]))
+                                    report_timing(eid, "transfer", r, t_done, t_saved, frame_ms, float(dist[i]), face_since)
                                     where[eid] = config.EVACUATION_CENTER_ID
                                 else:
                                     print("Transfer failed for %s: %s" % (name, r.text[:120]))
@@ -387,7 +404,7 @@ def main():
                                 if r.status_code in (200, 201):
                                     t_saved = time.time()
                                     print("CHECKED IN %s (match %.3f)" % (name, dist[i]))
-                                    report_timing(eid, "check_in", r, t_done, t_saved, frame_ms, float(dist[i]))
+                                    report_timing(eid, "check_in", r, t_done, t_saved, frame_ms, float(dist[i]), face_since)
                                     where[eid] = config.EVACUATION_CENTER_ID
                                 else:
                                     print("Check-in failed for %s: %s" % (name, r.text[:120]))
