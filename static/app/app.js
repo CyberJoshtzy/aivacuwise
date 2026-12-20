@@ -502,7 +502,17 @@ const BL = (() => {
     return { refresh };
   }
 
-  return { openApp, showHotlines, nextPage, parseT, ago, modal, confirmBox, api, login, logout, requireAuth, acceptPrivacy, homeFor, cachedMe, token, renderSidebar, toast, connectLive, esc, age, time, dateTime, tone, TONE_HEX, eyeToggle, timeBar, when, dayWord };
+  // Same rule as the server (sms.normalize): 09XXXXXXXXX, 639XXXXXXXXX or 9XXXXXXXXX.
+  function mobileOk(num) { return /^(09\d{9}|639\d{9}|9\d{9})$/.test(String(num || '').replace(/\D/g, '')); }
+  function mobileWhy(num) {
+    const d = String(num || '').replace(/\D/g, '');
+    if (!d) return 'No mobile number';
+    if (mobileOk(d)) return '';
+    if (d.length !== 11) return num + ' has ' + d.length + ' digits (needs 11, like 0917 123 4567)';
+    return num + ' is not a mobile number (must start with 09)';
+  }
+
+  return { mobileOk, mobileWhy, openApp, showHotlines, nextPage, parseT, ago, modal, confirmBox, api, login, logout, requireAuth, acceptPrivacy, homeFor, cachedMe, token, renderSidebar, toast, connectLive, esc, age, time, dateTime, tone, TONE_HEX, eyeToggle, timeBar, when, dayWord };
 })();
 
 /* live-badge-hidden: the green Live badges are hidden on every page */

@@ -91,3 +91,24 @@ def test_start_evacuation_texts_every_registered_number(
     assert all(
         "BUKAS" in m["body"] and "Test Elementary School (123 Test St)" in m["body"] for m in alerts
     )
+
+
+def test_barangay_status_lists_residents_who_cannot_get_texts(client, staff_headers, barangay):
+    for name, phone in (
+        ("Asiana Solis", "09395473256"),
+        ("Ian Feruelo", "0912345678"),  # 10 digits: not valid
+        ("Nicolai Lecaroz", None),
+    ):
+        r = client.post(
+            "/evacuees",
+            json={
+                "full_name": name,
+                "contact_number": phone,
+                "registered_barangay_id": barangay["id"],
+            },
+        )
+        assert r.status_code in (200, 201), r.text
+    st = client.get("/sms/barangay-status", headers=staff_headers).json()
+    assert st["residents_total"] == 3 and st["can_text"] == 1
+    reasons = {m["full_name"]: m["reason"] for m in st["missing"]}
+    assert reasons == {"Ian Feruelo": "invalid", "Nicolai Lecaroz": "none"}

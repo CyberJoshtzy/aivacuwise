@@ -98,7 +98,7 @@ table.data tbody tr:hover td { background: #F6F8FD; }
     </section>
   </main>
 </div>
-<script src="app.js?v=58"></script>
+<script src="app.js?v=59"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth();
@@ -181,6 +181,8 @@ table.data tbody tr:hover td { background: #F6F8FD; }
       list = listAll.filter((e) => city || e.registered_barangay_id === me.barangay_id);
       $('loadError').hidden = true;
       render();
+      const want = Number(new URLSearchParams(location.search).get('edit'));  // from Live Evacuation: fix a mobile number
+      if (want) { history.replaceState(null, '', location.pathname); const ev = listAll.find((x) => x.id === want); if (ev) edit(ev); }
     } catch (e) {
       $('loadError').textContent = e.message;
       $('loadError').hidden = false;
@@ -247,7 +249,8 @@ table.data tbody tr:hover td { background: #F6F8FD; }
       '<div><div class="k">Birthday</div><div class="v">' + BL.esc(niceDate(ev.birthdate)) + '</div></div>' +
       '<div><div class="k">Age</div><div class="v">' + BL.esc(ageText(ev.birthdate)) + '</div></div>' +
       '<div><div class="k">Address</div><div class="v">' + BL.esc(ev.address || '-') + '</div></div>' +
-      '<div><div class="k">Contact number</div><div class="v">' + BL.esc(ev.contact_number || 'None') + '</div></div>' +
+      '<div><div class="k">Contact number</div><div class="v">' + BL.esc(ev.contact_number || 'None') +
+        '<div style="font-size:14px;font-weight:700;margin-top:2px;color:' + (BL.mobileOk(ev.contact_number) ? '#15803D">Gets SMS alerts' : '#B45309">' + BL.esc(BL.mobileWhy(ev.contact_number)) + ': no SMS alerts') + '</div></div></div>' +
       '<div><div class="k">Identification</div><div class="v">' + (ev.identification_method === 'facial_recognition' ? 'Face ID' : 'Manual') + '</div></div>' +
       '<div><div class="k">Barangay</div><div class="v">' + BL.esc(homeBrgy(ev)) + '</div></div>' +
       '<div><div class="k">Family</div><div class="v">' + BL.esc(familyText(ev)) + '</div></div>' +
@@ -303,7 +306,7 @@ table.data tbody tr:hover td { background: #F6F8FD; }
       '<div class="field-group"><label for="fBday">Birthday *</label><input id="fBday" type="date" class="input" value="' + BL.esc(String(ev.birthdate || '').slice(0, 10)) + '"></div>' +
       '<div class="field-group span2"><label for="fAge">Age</label><input id="fAge" class="input" readonly style="background:var(--bg)"></div>' +
       '<div class="field-group span4"><label for="fAddr">Address *</label><input id="fAddr" class="input" value="' + BL.esc(ev.address || '') + '"></div>' +
-      '<div class="field-group span2"><label for="fPhone">Contact number</label><input id="fPhone" type="tel" class="input" value="' + BL.esc(ev.contact_number || '') + '"></div>' +
+      '<div class="field-group span2"><label for="fPhone">Mobile number (for SMS alerts)</label><input id="fPhone" type="tel" inputmode="tel" class="input" placeholder="09XX XXX XXXX" value="' + BL.esc(ev.contact_number || '') + '"><div id="fPhoneMsg" style="font-size:14px;margin-top:4px"></div></div>' +
       '<div class="field-group span2"><label for="fCivil">Civil status</label><select id="fCivil" class="input">' + ['', 'Single', 'Married', 'Widowed', 'Separated'].map((c) => '<option value="' + c + '"' + (c === (ex.civil_status || '') ? ' selected' : '') + '>' + (c || 'Not set') + '</option>').join('') + '</select></div>' +
       '<div class="field-group span4"><label for="fTrk">GPS tracker ID</label><input id="fTrk" class="input" placeholder="Leave empty if no tracker" value="' + BL.esc(trackerOf[ev.id] || '') + '"></div>' +
       '<div class="field-group span4"><label for="fBrgy">Barangay</label><input id="fBrgy" class="input" value="' + BL.esc(homeBrgy(ev) === '-' ? '' : homeBrgy(ev)) + '"></div>' +
@@ -319,10 +322,14 @@ table.data tbody tr:hover td { background: #F6F8FD; }
       if (!f('fName').value.trim()) miss.push('full name');
       if (!f('fBday').value) miss.push('birthday');
       if (!f('fAddr').value.trim()) miss.push('address');
+      const ph = f('fPhone').value.trim();
+      if (ph && !BL.mobileOk(ph)) miss.push('a valid mobile number (11 digits, like 0917 123 4567) or leave it blank');
+      f('fPhoneMsg').style.color = !ph ? 'var(--muted)' : BL.mobileOk(ph) ? '#15803D' : '#B91C1C';
+      f('fPhoneMsg').textContent = !ph ? 'No number: this resident will not get SMS alerts.' : BL.mobileOk(ph) ? 'This number will get SMS alerts.' : BL.mobileWhy(ph) + '.';
       f('eSave').disabled = miss.length > 0;
-      f('eHint').textContent = miss.length ? 'Required: ' + miss.join(', ') + '.' : 'All required fields are filled in.';
+      f('eHint').textContent = miss.length ? 'Needed: ' + miss.join(', ') + '.' : 'All required fields are filled in.';
     };
-    ['fName', 'fBday', 'fAddr'].forEach((id) => f(id).addEventListener('input', sync));
+    ['fName', 'fBday', 'fAddr', 'fPhone'].forEach((id) => f(id).addEventListener('input', sync));
     sync();
     f('ef').addEventListener('submit', async (e) => {
       e.preventDefault();

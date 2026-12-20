@@ -98,8 +98,9 @@ body.tv .res { max-height: none; }
         <div><b id="smsSent">0</b><span>Sent</span></div>
         <div><b id="smsWait">0</b><span>Waiting to send</span></div>
         <div><b id="smsFail" class="tone-red">0</b><span>Failed</span></div>
-        <div><b id="smsNum">0</b><span>Mobile numbers registered</span></div>
+        <div><b id="smsNum">0</b><span>Residents who can get texts</span></div>
       </div>
+      <div id="smsMiss" hidden style="padding:12px 14px;border-radius:12px;background:#FFF7ED;color:#7A4504;font-size:15px;line-height:1.55"></div>
       <p class="sub" id="smsNote" style="font-size:15px;color:var(--muted);margin:0">When you press Start Evacuation, every registered mobile number in your barangay automatically receives an evacuation alert.</p>
     </section>
 
@@ -149,7 +150,7 @@ body.tv .res { max-height: none; }
     </div>
   </main>
 </div>
-<script src="app.js?v=58"></script>
+<script src="app.js?v=59"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth();
@@ -435,7 +436,11 @@ body.tv .res { max-height: none; }
     $('smsSent').textContent = c.sent || 0;
     $('smsWait').textContent = (c.queued || 0) + (c.sending || 0);
     $('smsFail').textContent = c.failed || 0;
-    $('smsNum').textContent = st.with_number || 0;
+    $('smsNum').innerHTML = (st.can_text != null ? st.can_text + '<small style="font-size:17px;color:var(--muted)"> of ' + st.residents_total + '</small>' : (st.with_number || 0));
+    const miss = st.missing || [];
+    $('smsMiss').hidden = !miss.length;
+    if (miss.length) $('smsMiss').innerHTML = '<strong>' + miss.length + (miss.length === 1 ? ' resident will not' : ' residents will not') + ' get a text</strong> because the mobile number is missing or wrong. Click a name to fix it: ' +
+      miss.map((r) => '<a href="evacuees.html?edit=' + r.id + '" style="color:#7A4504;font-weight:800">' + BL.esc(r.full_name) + '</a> (' + BL.esc(BL.mobileWhy(r.contact_number)) + ')').join(', ') + '.';
     smsCount = st.with_number || 0; smsReady = !!st.enabled;
     $('smsDev').textContent = !st.enabled ? 'SMS sending is turned off on this server' : st.device_online ? 'SMS device online' : 'SMS device offline: messages will wait';
     $('smsDev').className = 'chip ' + (st.enabled && st.device_online ? 'green' : 'red');
