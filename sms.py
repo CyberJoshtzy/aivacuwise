@@ -409,11 +409,18 @@ def sms_barangay_status(
     counts = {
         s: len([m for m in rows if m.status == s]) for s in ("queued", "sending", "sent", "failed")
     }
-    with_number = (
-        len({normalize(e.contact_number) for e in _residents(db, b) if normalize(e.contact_number)})
-        if b
-        else 0
-    )
+    people = _residents(db, b) if b else []
+    with_number = len({normalize(e.contact_number) for e in people if normalize(e.contact_number)})
+    missing = [
+        {
+            "id": e.id,
+            "full_name": e.full_name,
+            "contact_number": e.contact_number,
+            "reason": "invalid" if (e.contact_number or "").strip() else "none",
+        }
+        for e in people
+        if not normalize(e.contact_number)
+    ]
     last = max((m.sent_at for m in rows if m.status == "sent" and m.sent_at), default=None)
     seen = _last_seen["at"]
     return {
@@ -422,6 +429,9 @@ def sms_barangay_status(
         "counts": counts,
         "total": len(rows),
         "with_number": with_number,
+        "residents_total": len(people),
+        "can_text": len(people) - len(missing),
+        "missing": missing,
         "last_sent": last.isoformat() + "Z" if last else None,
         "device_online": bool(seen and datetime.utcnow() - seen < timedelta(seconds=30)),
     }

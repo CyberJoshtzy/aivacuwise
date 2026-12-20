@@ -76,6 +76,12 @@ table.data td { vertical-align: top; }
       </section>
     </div>
 
+    <section class="panel" id="reachPanel" hidden>
+      <div class="panel-head"><h2 id="reachTitle">Residents who can get texts</h2><a class="btn btn-ghost" href="evacuees.html">Open Resident List</a></div>
+      <p class="subx" id="reachSub" style="margin:0"></p>
+      <div class="table-wrap" id="reachWrap" hidden><table class="data"><thead><tr><th>Resident</th><th>Mobile number</th><th>Problem</th><th style="text-align:right">Action</th></tr></thead><tbody id="reachRows"></tbody></table></div>
+    </section>
+
     <section class="panel">
       <div class="panel-head"><h2 id="listTitle">Message log</h2>
         <div class="tools">
@@ -93,7 +99,7 @@ table.data td { vertical-align: top; }
     </section>
   </main>
 </div>
-<script src="app.js?v=58"></script>
+<script src="app.js?v=59"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth();
@@ -126,6 +132,23 @@ table.data td { vertical-align: top; }
       }
       $('err').hidden = true;
     } catch (e) { $('err').textContent = e.message; $('err').hidden = false; }
+  }
+
+  async function loadReach() {
+    if (me.role === 'city_admin') return;  // a City Admin sees each barangay on its Live Evacuation page
+    try {
+      const st = await BL.api('/sms/barangay-status');
+      const miss = st.missing || [];
+      $('reachPanel').hidden = false;
+      $('reachTitle').textContent = st.can_text + ' of ' + st.residents_total + ' residents can get texts';
+      $('reachSub').textContent = miss.length
+        ? miss.length + (miss.length === 1 ? ' resident has' : ' residents have') + ' no mobile number or a wrong one, so they will not get the evacuation alert. Children without a phone are reached through the family head.'
+        : 'Every registered resident has a valid mobile number and will get the evacuation alert.';
+      $('reachWrap').hidden = !miss.length;
+      $('reachRows').innerHTML = miss.map((r) => '<tr><td><strong style="color:var(--navy)">' + BL.esc(r.full_name) + '</strong></td>' +
+        '<td>' + BL.esc(r.contact_number || 'None') + '</td><td style="color:#B45309">' + BL.esc(BL.mobileWhy(r.contact_number)) + '</td>' +
+        '<td style="text-align:right"><a class="btn btn-ghost" href="evacuees.html?edit=' + r.id + '">Fix Number</a></td></tr>').join('');
+    } catch (e) { /* older server: panel stays hidden */ }
   }
 
   async function loadLog() {
@@ -190,7 +213,8 @@ table.data td { vertical-align: top; }
     $('tBtn').disabled = false;
   });
 
-  loadStatus(); loadLog();
+  loadStatus(); loadLog(); loadReach();
+  setInterval(() => { if (!document.hidden) loadReach(); }, 30000);
   setInterval(() => { if (!document.hidden) { loadStatus(); loadLog(); } }, 4000);
 })();
 </script>
