@@ -403,8 +403,16 @@ def sms_barangay_status(
     b = _brgy_for(user, barangay_id)
     i = _active_incident(db, b) if b else None
     q = db.query(SmsMessage).filter(SmsMessage.barangay_id == b)
-    if i is not None:
-        q = q.filter(SmsMessage.created_at >= i.started_at)
+    # Counts cover the running evacuation, or else the most recent one, so old test
+    # messages from earlier days do not pile up in "Failed".
+    scope = i
+    if scope is None and b:
+        I = models.Incident  # noqa: E741
+        scope = db.query(I).filter(I.barangay_id == b).order_by(I.id.desc()).first()
+    if scope is not None:
+        q = q.filter(SmsMessage.created_at >= scope.started_at)
+        if i is None and scope.ended_at is not None:
+            q = q.filter(SmsMessage.created_at <= scope.ended_at + timedelta(minutes=30))
     rows = q.all()
     counts = {
         s: len([m for m in rows if m.status == s]) for s in ("queued", "sending", "sent", "failed")
@@ -426,6 +434,8 @@ def sms_barangay_status(
     return {
         "enabled": ENABLED,
         "active": i is not None,
+        "scope": "active" if i is not None else ("last" if scope is not None else "all"),
+        "scope_started": scope.started_at.isoformat() + "Z" if scope is not None else None,
         "counts": counts,
         "total": len(rows),
         "with_number": with_number,

@@ -447,7 +447,8 @@ body.tv .res { max-height: none; }
     $('smsAgain').disabled = !st.active;
     $('smsNote').textContent = st.active
       ? 'Counts are for this evacuation.' + (st.last_sent ? ' Last text sent ' + BL.time(st.last_sent) + '.' : '') + ' Use Send Alert Again to remind residents who have not arrived yet.'
-      : 'When you press Start Evacuation, every registered mobile number in your barangay automatically receives an evacuation alert.';
+      : (st.scope === 'last' && st.scope_started ? 'Counts are for the last evacuation (' + BL.dateTime(st.scope_started) + '). ' : '') +
+        'When you press Start Evacuation, every registered mobile number in your barangay automatically receives an evacuation alert. See every message on SMS Alerts.';
   }
   $('smsAgain').addEventListener('click', () => {
     const m = BL.modal('<form id="sf" novalidate style="display:contents"><div class="dialog-head"><h2>Send the evacuation alert again</h2>' +
