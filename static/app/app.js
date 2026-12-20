@@ -164,7 +164,8 @@ const BL = (() => {
     report: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7"/><path d="M9 17h5"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M17 8v6"/><path d="M14 11h6"/>',
     out: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/>',
-    tv: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>'
+    tv: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+    sms: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/>'
   };
   const svg = (k) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[k] + '</svg>';
 
@@ -176,6 +177,7 @@ const BL = (() => {
       ['#', 'During an evacuation'],
       ['live', 'Live Evacuation', 'live.html'],
       ['tv', 'Entrance Display', 'entrance.html'],
+      ['sms', 'SMS Alerts', 'sms.html'],
       ['#', 'Residents'],
       ['face', 'Register a Resident', 'preregister.html'],
       ['people', 'Resident List', 'evacuees.html'],
@@ -193,6 +195,7 @@ const BL = (() => {
       ['center', 'Evacuation Centers', 'centers.html'],
       ['people', 'Resident List', 'evacuees.html'],
       ['tracker', 'GPS Trackers', 'trackers.html'],
+      ['sms', 'SMS Alerts', 'sms.html'],
       ['#', 'Records'],
       ['report', 'Relief & Medicine', 'relief.html'],
       ['report', 'Evacuation History', 'history.html'],

@@ -283,17 +283,65 @@ def sms_log(limit: int = 100, user=Depends(auth.get_current_user), db: Session =
 
 @router.get("/sms/status")
 def sms_status(user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    base = db.query(SmsMessage)
+    if not _is_city(user):
+        base = base.filter(SmsMessage.barangay_id == user.barangay_id)
     counts = {
-        s: db.query(SmsMessage).filter(SmsMessage.status == s).count()
+        s: base.filter(SmsMessage.status == s).count()
         for s in ("queued", "sending", "sent", "failed")
     }
     seen = _last_seen["at"]
     return {
         "enabled": ENABLED,
+        "key_set": bool((os.getenv("SMS_DEVICE_KEY") or "").strip()),
         "counts": counts,
         "device_online": bool(seen and datetime.utcnow() - seen < timedelta(seconds=30)),
         "device_last_seen": seen.isoformat() + "Z" if seen else None,
     }
+
+
+def _own(user, m):
+    """Barangay officials may only touch their own barangay's messages."""
+    if m is None:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    if not _is_city(user) and m.barangay_id != user.barangay_id:
+        raise HTTPException(status_code=403, detail="This message belongs to another barangay.")
+    return m
+
+
+@router.post("/sms/{mid}/retry")
+def sms_retry(mid: int, user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    m = _own(user, db.get(SmsMessage, mid))
+    if m.status != "failed":
+        raise HTTPException(status_code=409, detail="Only failed messages can be sent again.")
+    m.status, m.attempts, m.error, m.sent_at = "queued", 0, None, None
+    db.commit()
+    return {"id": m.id, "status": m.status}
+
+
+@router.post("/sms/{mid}/cancel")
+def sms_cancel(mid: int, user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    m = _own(user, db.get(SmsMessage, mid))
+    if m.status not in ("queued", "sending"):
+        raise HTTPException(
+            status_code=409, detail="Only messages that are still waiting can be cancelled."
+        )
+    m.status, m.error = "failed", "Cancelled by " + (user.username or "staff")
+    db.commit()
+    return {"id": m.id, "status": m.status}
+
+
+@router.post("/sms/cancel-waiting")
+def sms_cancel_waiting(user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    q = db.query(SmsMessage).filter(SmsMessage.status.in_(["queued", "sending"]))
+    if not _is_city(user):
+        q = q.filter(SmsMessage.barangay_id == user.barangay_id)
+    n = 0
+    for m in q.all():
+        m.status, m.error = "failed", "Cancelled by " + (user.username or "staff")
+        n += 1
+    db.commit()
+    return {"cancelled": n}
 
 
 class TestIn(BaseModel):

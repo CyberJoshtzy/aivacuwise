@@ -91,6 +91,7 @@ body.tv .res { max-height: none; }
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span class="chip" id="smsDev">Checking SMS device...</span>
           <button type="button" class="btn btn-primary btn-sm" id="smsAgain" disabled>Send Alert Again</button>
+          <a class="btn btn-ghost btn-sm" href="sms.html">View Messages</a>
         </div>
       </div>
       <div class="smsgrid">
@@ -148,7 +149,7 @@ body.tv .res { max-height: none; }
     </div>
   </main>
 </div>
-<script src="app.js?v=57"></script>
+<script src="app.js?v=58"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth();
