@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMS Alerts · AiVacuwise</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="app.css?v=57">
+<style>
+.devrow { display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dev { display: flex; gap: 14px; align-items: center; }
+.dev .dot { width: 18px; height: 18px; border-radius: 50%; background: #9AA3B2; flex: 0 0 auto; box-shadow: 0 0 0 5px #EEF1F6; }
+.dev .dot.on { background: #15803D; box-shadow: 0 0 0 5px #E8F7EE; }
+.dev .dot.off { background: #B91C1C; box-shadow: 0 0 0 5px #FDECEC; }
+.dev h3 { font-size: 19px; font-weight: 800; color: var(--navy); margin: 0; }
+.dev p { margin: 2px 0 0; font-size: 15px; color: var(--muted); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.testform { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.testform .input { width: 240px; margin: 0; }
+.steps { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.7; color: #3D4659; }
+.steps code { background: #F1F4FA; padding: 1px 6px; border-radius: 6px; font-size: 14px; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.fbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.fbtns button { border: 1.5px solid #E3E8F2; background: #FFFFFF; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--navy); }
+.fbtns button[aria-pressed="true"] { background: var(--navy); color: #FFFFFF; border-color: var(--navy); }
+table.data td { vertical-align: top; }
+.msg { font-size: 15px; max-width: 460px; line-height: 1.45; }
+.subx { font-size: 14px; color: var(--muted); }
+.st { display: inline-block; font-size: 14px; font-weight: 800; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+.st.sent { background: #E8F7EE; color: #15803D; }
+.st.queued, .st.sending { background: #FFF7ED; color: #B45309; }
+.st.failed { background: #FDECEC; color: #B91C1C; }
+.err { font-size: 14px; color: #B91C1C; margin-top: 4px; word-break: break-word; }
+.acts .btn { min-height: 34px; padding: 0 12px; font-size: 15px; }
+.len { font-size: 14px; color: var(--muted); }
+@media (max-width: 1000px) { .devrow { grid-template-columns: 1fr 1fr; } .two { grid-template-columns: 1fr; } }
+</style>
+<link rel="icon" type="image/png" href="/static/favicon.png?v=2">
+</head>
+<body>
+<div class="shell">
+  <aside id="sidebar" class="sidebar"></aside>
+  <main class="main">
+    <div class="page-head">
+      <div><h1>SMS Alerts</h1><p>Text messages sent to residents through the SMS device (ESP32 + A7670E with a SIM card). Works even without internet.</p></div>
+    </div>
+    <div id="err" class="form-error" role="alert" hidden></div>
+
+    <div class="devrow">
+      <div class="kpi dev"><span class="dot" id="dDot"></span><div><h3 id="dTitle">Checking SMS device...</h3><p id="dSub">&nbsp;</p></div></div>
+      <div class="kpi"><div class="label">Sent</div><div class="value" id="kSent">0</div></div>
+      <div class="kpi"><div class="label">Waiting to send</div><div class="value" id="kWait">0</div></div>
+      <div class="kpi"><div class="label">Failed</div><div class="value" id="kFail" style="color:#B91C1C">0</div></div>
+    </div>
+
+    <div class="two">
+      <section class="panel">
+        <div class="panel-head"><h2>Send a test message</h2></div>
+        <p class="subx" style="margin:0 0 12px">Use this to check that the SMS device works before an evacuation. Send only to your own number or a group member who agreed.</p>
+        <form class="testform" id="testForm">
+          <div class="field-group" style="margin:0"><label for="tPhone">Mobile number</label>
+            <input id="tPhone" class="input" inputmode="tel" autocomplete="tel" placeholder="09XX XXX XXXX" required></div>
+          <button type="submit" class="btn btn-primary" id="tBtn">Send Test SMS</button>
+        </form>
+        <div id="tMsg" class="subx" style="margin-top:10px" role="status"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>When are texts sent?</h2></div>
+        <ol class="steps">
+          <li><strong>Start Evacuation</strong>: every registered mobile number in the barangay gets the evacuation alert.</li>
+          <li><strong>Check-in</strong>: the head of the family gets a text that the member arrived safely.</li>
+          <li><strong>End Evacuation</strong>: residents get a "safe to return home" notice.</li>
+          <li><strong>Send Alert Again</strong> on Live Evacuation: a reminder to residents not yet evacuated.</li>
+        </ol>
+        <p class="subx" style="margin:10px 0 0">Messages longer than 160 characters arrive as 2 texts, marked (1/2) and (2/2).</p>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-head"><h2 id="listTitle">Message log</h2>
+        <div class="tools">
+          <div class="fbtns" id="fbtns">
+            <button type="button" data-f="" aria-pressed="true">All</button>
+            <button type="button" data-f="sent" aria-pressed="false">Sent</button>
+            <button type="button" data-f="wait" aria-pressed="false">Waiting</button>
+            <button type="button" data-f="failed" aria-pressed="false">Failed</button>
+          </div>
+          <button type="button" class="btn btn-ghost" id="cancelAll" hidden>Cancel All Waiting</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Message</th><th>Status</th><th style="text-align:right">Action</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div id="empty" class="empty" style="margin-top:12px" hidden>No messages yet.</div>
+    </section>
+  </main>
+</div>
+<script src="app.js?v=58"></script>
+<script>
+(async () => {
+  const me = await BL.requireAuth();
+  BL.renderSidebar(me, 'sms.html');
+  const $ = (id) => document.getElementById(id);
+  const KIND = { evacuation_start: 'Evacuation alert', evacuation_end: 'Safe to return', evacuation_resend: 'Reminder', checkin: 'Check-in notice', test: 'Test' };
+  const LABEL = { sent: 'Sent', queued: 'Waiting', sending: 'Sending...', failed: 'Failed' };
+  let log = [], filter = '';
+
+  async function loadStatus() {
+    try {
+      const s = await BL.api('/sms/status');
+      const c = s.counts || {};
+      $('kSent').textContent = c.sent || 0;
+      $('kWait').textContent = (c.queued || 0) + (c.sending || 0);
+      $('kFail').textContent = c.failed || 0;
+      const dot = $('dDot');
+      if (!s.enabled || !s.key_set) {
+        dot.className = 'dot off';
+        $('dTitle').textContent = 'SMS sending is turned off';
+        $('dSub').textContent = !s.enabled ? 'Set SMS_ENABLED=1 in the server .env file.' : 'Set SMS_DEVICE_KEY in the server .env file.';
+      } else if (s.device_online) {
+        dot.className = 'dot on';
+        $('dTitle').textContent = 'SMS device online';
+        $('dSub').textContent = 'Last checked in ' + BL.ago(s.device_last_seen) + '.';
+      } else {
+        dot.className = 'dot off';
+        $('dTitle').textContent = 'SMS device offline';
+        $('dSub').textContent = s.device_last_seen ? 'Last seen ' + BL.ago(s.device_last_seen) + '. Messages will wait until it is back.' : 'Not seen since the server started. Check its power and Wi-Fi.';
+      }
+      $('err').hidden = true;
+    } catch (e) { $('err').textContent = e.message; $('err').hidden = false; }
+  }
+
+  async function loadLog() {
+    try { log = await BL.api('/sms/log?limit=300') || []; render(); } catch (e) { /* shown by loadStatus */ }
+  }
+
+  function render() {
+    const list = log.filter((m) => !filter || (filter === 'wait' ? (m.status === 'queued' || m.status === 'sending') : m.status === filter));
+    $('listTitle').textContent = 'Message log (' + list.length + ')';
+    $('cancelAll').hidden = !log.some((m) => m.status === 'queued' || m.status === 'sending');
+    $('rows').innerHTML = list.map((m) => {
+      const t = BL.parseT(m.created_at);
+      const act = m.status === 'failed' ? '<button type="button" class="btn btn-ghost" data-retry="' + m.id + '">Send Again</button>'
+        : (m.status === 'queued' || m.status === 'sending') ? '<button type="button" class="btn btn-del" data-cancel="' + m.id + '">Cancel</button>' : '';
+      return '<tr>' +
+        '<td style="white-space:nowrap"><strong style="color:var(--navy)">' + t.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) + '</strong><div class="subx">' + t.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) + '</div></td>' +
+        '<td style="white-space:nowrap">' + BL.esc(KIND[m.kind] || m.kind) + '</td>' +
+        '<td style="white-space:nowrap;font-variant-numeric:tabular-nums">' + BL.esc(m.phone) + '</td>' +
+        '<td><div class="msg">' + BL.esc(m.body) + '</div><div class="len">' + m.body.length + ' characters' + (m.body.length > 160 ? ' (2 texts)' : '') + '</div></td>' +
+        '<td><span class="st ' + m.status + '">' + (LABEL[m.status] || m.status) + '</span>' +
+          (m.status === 'sent' && m.sent_at ? '<div class="subx">' + BL.parseT(m.sent_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) + '</div>' : '') +
+          (m.attempts > 1 ? '<div class="subx">' + m.attempts + ' tries</div>' : '') +
+          (m.error && m.status !== 'sent' ? '<div class="err">' + BL.esc(m.error) + '</div>' : '') + '</td>' +
+        '<td><div class="acts" style="display:flex;justify-content:flex-end">' + act + '</div></td></tr>';
+    }).join('');
+    $('empty').hidden = list.length > 0;
+  }
+
+  $('fbtns').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    filter = b.dataset.f;
+    $('fbtns').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    render();
+  });
+
+  $('rows').addEventListener('click', async (e) => {
+    const r = e.target.closest('[data-retry]'), c = e.target.closest('[data-cancel]');
+    try {
+      if (r) { await BL.api('/sms/' + r.dataset.retry + '/retry', { method: 'POST' }); BL.toast('Message will be sent again.'); }
+      else if (c) { await BL.api('/sms/' + c.dataset.cancel + '/cancel', { method: 'POST' }); BL.toast('Message cancelled.'); }
+      else return;
+      loadStatus(); loadLog();
+    } catch (err) { BL.toast(err.message); }
+  });
+
+  $('cancelAll').addEventListener('click', () => {
+    BL.confirmBox({ title: 'Cancel all waiting messages?',
+      text: 'Messages that have not been sent yet will not be sent. Use this to clear test messages. Messages already sent are not affected.',
+      ok: 'Yes, Cancel Them', danger: true, action: () => BL.api('/sms/cancel-waiting', { method: 'POST' }) })
+      .then((ok) => { if (ok) { BL.toast('Waiting messages cancelled.'); loadStatus(); loadLog(); } });
+  });
+
+  $('testForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('tBtn').disabled = true;
+    try {
+      await BL.api('/sms/test', { method: 'POST', json: { phone: $('tPhone').value } });
+      $('tMsg').style.color = '#15803D';
+      $('tMsg').textContent = 'Test message queued. It should arrive within a few seconds if the SMS device is online.';
+      loadStatus(); loadLog();
+    } catch (err) { $('tMsg').style.color = '#B91C1C'; $('tMsg').textContent = err.message; }
+    $('tBtn').disabled = false;
+  });
+
+  loadStatus(); loadLog();
+  setInterval(() => { if (!document.hidden) { loadStatus(); loadLog(); } }, 4000);
+})();
+</script>
+</body>
+</html>

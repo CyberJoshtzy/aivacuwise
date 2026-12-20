@@ -92,7 +92,7 @@ def _queue(db, phone, body, kind, barangay_id=None):
     p = normalize(phone)
     if not p:
         return False
-    db.add(SmsMessage(phone=p, body=body[:300], kind=kind, barangay_id=barangay_id))
+    db.add(SmsMessage(phone=p, body=body[:400], kind=kind, barangay_id=barangay_id))
     return True
 
 
@@ -157,6 +157,8 @@ def _build(db, kind, oid):
             else None
         )
         where = center.name if center else "pinakamalapit na evacuation center"
+        if center is not None and (center.address or "").strip():
+            where += " (" + center.address.strip() + ")"
         seen = set()
         for e in _residents(db, i.barangay_id):
             p = normalize(e.contact_number)
@@ -165,8 +167,8 @@ def _build(db, kind, oid):
             seen.add(p)
             if kind == "start":
                 body = (
-                    "AiVacuwise - {b}: May {d} evacuation. Lumikas na po sa {w}. "
-                    "Dalhin ang ID, gamot, tubig at GPS tracker. Humarap sa camera pagpasok."
+                    "AiVacuwise - {b}: May {d} evacuation. BUKAS na po ang evacuation center: {w}. "
+                    "Lumikas na po roon. Dalhin ang ID, gamot at tubig. Humarap sa camera pagpasok."
                 ).format(b=brgy.name if brgy else "Barangay", d=i.disaster_type, w=where)
             else:
                 body = (
@@ -283,17 +285,65 @@ def sms_log(limit: int = 100, user=Depends(auth.get_current_user), db: Session =
 
 @router.get("/sms/status")
 def sms_status(user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    base = db.query(SmsMessage)
+    if not _is_city(user):
+        base = base.filter(SmsMessage.barangay_id == user.barangay_id)
     counts = {
-        s: db.query(SmsMessage).filter(SmsMessage.status == s).count()
+        s: base.filter(SmsMessage.status == s).count()
         for s in ("queued", "sending", "sent", "failed")
     }
     seen = _last_seen["at"]
     return {
         "enabled": ENABLED,
+        "key_set": bool((os.getenv("SMS_DEVICE_KEY") or "").strip()),
         "counts": counts,
         "device_online": bool(seen and datetime.utcnow() - seen < timedelta(seconds=30)),
         "device_last_seen": seen.isoformat() + "Z" if seen else None,
     }
+
+
+def _own(user, m):
+    """Barangay officials may only touch their own barangay's messages."""
+    if m is None:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    if not _is_city(user) and m.barangay_id != user.barangay_id:
+        raise HTTPException(status_code=403, detail="This message belongs to another barangay.")
+    return m
+
+
+@router.post("/sms/{mid}/retry")
+def sms_retry(mid: int, user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    m = _own(user, db.get(SmsMessage, mid))
+    if m.status != "failed":
+        raise HTTPException(status_code=409, detail="Only failed messages can be sent again.")
+    m.status, m.attempts, m.error, m.sent_at = "queued", 0, None, None
+    db.commit()
+    return {"id": m.id, "status": m.status}
+
+
+@router.post("/sms/{mid}/cancel")
+def sms_cancel(mid: int, user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    m = _own(user, db.get(SmsMessage, mid))
+    if m.status not in ("queued", "sending"):
+        raise HTTPException(
+            status_code=409, detail="Only messages that are still waiting can be cancelled."
+        )
+    m.status, m.error = "failed", "Cancelled by " + (user.username or "staff")
+    db.commit()
+    return {"id": m.id, "status": m.status}
+
+
+@router.post("/sms/cancel-waiting")
+def sms_cancel_waiting(user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    q = db.query(SmsMessage).filter(SmsMessage.status.in_(["queued", "sending"]))
+    if not _is_city(user):
+        q = q.filter(SmsMessage.barangay_id == user.barangay_id)
+    n = 0
+    for m in q.all():
+        m.status, m.error = "failed", "Cancelled by " + (user.username or "staff")
+        n += 1
+    db.commit()
+    return {"cancelled": n}
 
 
 class TestIn(BaseModel):
