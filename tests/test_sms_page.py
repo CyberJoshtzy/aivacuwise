@@ -112,3 +112,27 @@ def test_barangay_status_lists_residents_who_cannot_get_texts(client, staff_head
     assert st["residents_total"] == 3 and st["can_text"] == 1
     reasons = {m["full_name"]: m["reason"] for m in st["missing"]}
     assert reasons == {"Ian Feruelo": "invalid", "Nicolai Lecaroz": "none"}
+
+
+def test_counts_cover_last_evacuation_not_old_tests(client, staff_headers, db_session, barangay):
+    import datetime as dt
+
+    import models
+
+    old = sms.SmsMessage(
+        phone="+639170000001",
+        body="old",
+        kind="test",
+        barangay_id=barangay["id"],
+        status="failed",
+        created_at=dt.datetime.utcnow() - dt.timedelta(days=3),
+    )
+    db_session.add(old)
+    inc = models.Incident(
+        barangay_id=barangay["id"], disaster_type="Flood", started_at=dt.datetime.utcnow()
+    )
+    db_session.add(inc)
+    db_session.commit()
+    st = client.get("/sms/barangay-status", headers=staff_headers).json()
+    assert st["counts"]["failed"] == 0
+    assert st["scope"] in ("active", "last")
