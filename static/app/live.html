@@ -352,9 +352,20 @@ body.tv .res { max-height: none; }
       TYPES.map((t) => '<button type="button" role="radio" aria-checked="false" class="type" data-k="' + t + '">' + t + '</button>').join('') + '</div></div>' +
       '<div class="field-group"><label for="sCenter">Evacuation center *</label><select id="sCenter" class="input" style="height:46px">' +
       (centers.length ? '<option value="" selected disabled>Select Evacuation Center</option>' + centers.map((c) => '<option value="' + c.id + '">' + BL.esc(c.name) + '</option>').join('') : '<option value="">No evacuation centers yet. Add one first.</option>') + '</select></div>' +
+      '<div id="sSms" style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:#EEF3FF;font-size:15px;line-height:1.5;color:#1E2A44"></div>' +
       '</div>' +
       '<div class="dialog-foot"><span></span><div style="display:flex;gap:10px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" id="sGo" disabled>Start Evacuation</button></div></div>', 620);
     const f = (id) => m.el.querySelector('#' + id);
+    const smsNote = () => {
+      const c = centers.find((x) => String(x.id) === f('sCenter').value);
+      const n = smsCount;
+      f('sSms').innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#142C6E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:0 0 auto;margin-top:2px"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>' +
+        (!smsReady ? 'SMS alerts are turned off on this server, so no text will be sent.'
+          : n ? '<strong>' + n + (n === 1 ? ' resident' : ' residents') + '</strong> with a registered mobile number will get a text that ' + (c ? '<strong>' + BL.esc(c.name) + '</strong>' : 'the evacuation center') + ' is open.'
+            : 'No resident in this barangay has a registered mobile number yet, so no text will be sent.') + '</span>';
+    };
+    smsNote();
+    f('sCenter').addEventListener('change', smsNote);
     f('types').addEventListener('click', (e) => {
       const b = e.target.closest('.type'); if (!b) return;
       kind = b.dataset.k;
@@ -415,7 +426,7 @@ body.tv .res { max-height: none; }
 
   await load();
   // ---------- SMS alerts ----------
-  let smsOk = false;
+  let smsOk = false, smsCount = 0, smsReady = true;
   async function loadSms() {
     let st;
     try { st = await BL.api('/sms/barangay-status' + (brgyId ? '?barangay_id=' + brgyId : '')); smsOk = true; }
@@ -425,6 +436,7 @@ body.tv .res { max-height: none; }
     $('smsWait').textContent = (c.queued || 0) + (c.sending || 0);
     $('smsFail').textContent = c.failed || 0;
     $('smsNum').textContent = st.with_number || 0;
+    smsCount = st.with_number || 0; smsReady = !!st.enabled;
     $('smsDev').textContent = !st.enabled ? 'SMS sending is turned off on this server' : st.device_online ? 'SMS device online' : 'SMS device offline: messages will wait';
     $('smsDev').className = 'chip ' + (st.enabled && st.device_online ? 'green' : 'red');
     $('smsAgain').disabled = !st.active;

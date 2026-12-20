@@ -92,7 +92,7 @@ def _queue(db, phone, body, kind, barangay_id=None):
     p = normalize(phone)
     if not p:
         return False
-    db.add(SmsMessage(phone=p, body=body[:300], kind=kind, barangay_id=barangay_id))
+    db.add(SmsMessage(phone=p, body=body[:400], kind=kind, barangay_id=barangay_id))
     return True
 
 
@@ -157,6 +157,8 @@ def _build(db, kind, oid):
             else None
         )
         where = center.name if center else "pinakamalapit na evacuation center"
+        if center is not None and (center.address or "").strip():
+            where += " (" + center.address.strip() + ")"
         seen = set()
         for e in _residents(db, i.barangay_id):
             p = normalize(e.contact_number)
@@ -165,8 +167,8 @@ def _build(db, kind, oid):
             seen.add(p)
             if kind == "start":
                 body = (
-                    "AiVacuwise - {b}: May {d} evacuation. Lumikas na po sa {w}. "
-                    "Dalhin ang ID, gamot, tubig at GPS tracker. Humarap sa camera pagpasok."
+                    "AiVacuwise - {b}: May {d} evacuation. BUKAS na po ang evacuation center: {w}. "
+                    "Lumikas na po roon. Dalhin ang ID, gamot at tubig. Humarap sa camera pagpasok."
                 ).format(b=brgy.name if brgy else "Barangay", d=i.disaster_type, w=where)
             else:
                 body = (

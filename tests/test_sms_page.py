@@ -51,3 +51,43 @@ def test_cancel_and_cancel_all(client, staff_headers, db_session, barangay):
     r = client.post("/sms/cancel-waiting", headers=staff_headers)
     assert r.json()["cancelled"] == 1  # only the other one in this barangay
     assert client.post(f"/sms/{other}/cancel", headers=staff_headers).status_code == 403
+
+
+def test_start_evacuation_texts_every_registered_number(
+    client, staff_headers, barangay, center, evacuee, monkeypatch
+):
+    """Pre-registered mobile numbers get one alert naming the open center and its address."""
+    monkeypatch.setattr(sms, "ENABLED", True)
+    for name, phone in (
+        ("Maria Dela Cruz", "0917 123 4567"),
+        ("Pedro Santos", None),
+        ("Ana Reyes", "09181112222"),
+    ):
+        r = client.post(
+            "/evacuees",
+            json={
+                "full_name": name,
+                "contact_number": phone,
+                "registered_barangay_id": barangay["id"],
+            },
+        )
+        assert r.status_code in (200, 201), r.text
+    r = client.post(
+        "/incidents",
+        json={
+            "disaster_type": "Flood",
+            "evacuation_center_id": center["id"],
+            "barangay_id": barangay["id"],
+        },
+        headers=staff_headers,
+    )
+    assert r.status_code in (200, 201), r.text
+    alerts = [
+        m
+        for m in client.get("/sms/log", headers=staff_headers).json()
+        if m["kind"] == "evacuation_start"
+    ]
+    assert len(alerts) == 2  # Juan and Maria share a number; Pedro has none
+    assert all(
+        "BUKAS" in m["body"] and "Test Elementary School (123 Test St)" in m["body"] for m in alerts
+    )
