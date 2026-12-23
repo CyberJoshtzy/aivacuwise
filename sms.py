@@ -105,17 +105,17 @@ def _collect(session, ctx):
     for obj in session.new:
         t = getattr(obj, "__tablename__", "")
         if t == "incidents":
-            jobs.append(("start", obj.id))
+            jobs.append(("start", obj.id, getattr(obj, "sms_message", None)))
         elif t == "checkin_records" and obj.event_type == "check_in":
-            jobs.append(("checkin", obj.id))
+            jobs.append(("checkin", obj.id, None))
     for obj in session.dirty:
         if (
             getattr(obj, "__tablename__", "") == "incidents"
             and obj.ended_at is not None
             and getattr(obj, "finished", False)
         ):
-            if ("end", obj.id) not in jobs:
-                jobs.append(("end", obj.id))
+            if not any(j[0] == "end" and j[1] == obj.id for j in jobs):
+                jobs.append(("end", obj.id, None))
 
 
 @event.listens_for(Session, "after_commit")
@@ -125,9 +125,9 @@ def _send_jobs(session):
         return
     db = SessionLocal()
     try:
-        for kind, oid in jobs:
+        for kind, oid, custom in jobs:
             try:
-                _build(db, kind, oid)
+                _build(db, kind, oid, custom)
             except Exception as exc:
                 print("sms: could not queue", kind, oid, exc)
         db.commit()
@@ -144,7 +144,12 @@ def _residents(db, brgy_id):
     return db.query(models.Evacuee).filter(models.Evacuee.registered_barangay_id == brgy_id).all()
 
 
-def _build(db, kind, oid):
+def clean_message(text, limit=400):
+    """One line of text, extra spaces removed, cut to the SMS length the device handles."""
+    return " ".join((text or "").split())[:limit]
+
+
+def _build(db, kind, oid, custom=None):
     Incident = models.Incident
     if kind in ("start", "end"):
         i = db.get(Incident, oid)
@@ -165,7 +170,9 @@ def _build(db, kind, oid):
             if not p or p in seen:
                 continue
             seen.add(p)
-            if kind == "start":
+            if kind == "start" and clean_message(custom):
+                body = clean_message(custom)
+            elif kind == "start":
                 body = (
                     "AiVacuwise - {b}: May {d} evacuation. BUKAS na po ang evacuation center: {w}. "
                     "Lumikas na po roon. Dalhin ang ID, gamot at tubig. Humarap sa camera pagpasok."
@@ -394,6 +401,44 @@ def _inside_ids(db, brgy_id):
     return ids
 
 
+class AnnounceIn(BaseModel):
+    message: str
+    barangay_id: int | None = None
+
+
+@router.post("/sms/announce")
+def sms_announce(p: AnnounceIn, user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    """Send the barangay's own message to every resident with a registered mobile number."""
+    b = _brgy_for(user, p.barangay_id)
+    if not b:
+        raise HTTPException(status_code=422, detail="Choose a barangay.")
+    body = clean_message(p.message)
+    if len(body) < 5:
+        raise HTTPException(status_code=422, detail="Type the message to send to residents.")
+    recent = (
+        db.query(SmsMessage)
+        .filter(
+            SmsMessage.barangay_id == b,
+            SmsMessage.kind == "announcement",
+            SmsMessage.created_at >= datetime.utcnow() - timedelta(minutes=2),
+        )
+        .first()
+    )
+    if recent:
+        raise HTTPException(
+            status_code=429,
+            detail="An announcement was just sent. Wait 2 minutes before sending again.",
+        )
+    seen = set()
+    for e in _residents(db, b):
+        ph = normalize(e.contact_number)
+        if ph and ph not in seen:
+            seen.add(ph)
+            db.add(SmsMessage(phone=ph, body=body, kind="announcement", barangay_id=b))
+    db.commit()
+    return {"queued": len(seen), "message": body}
+
+
 @router.get("/sms/barangay-status")
 def sms_barangay_status(
     barangay_id: int | None = None,
@@ -481,7 +526,7 @@ def sms_resend(p: ResendIn, user=Depends(auth.get_current_user), db: Session = D
     center = (
         db.get(models.EvacuationCenter, i.evacuation_center_id) if i.evacuation_center_id else None
     )
-    body = " ".join((p.message or "").split())[:300]
+    body = clean_message(p.message)
     if not body:
         body = (
             "PAALALA - AiVacuwise, {b}: Patuloy po ang {d} evacuation. Kung hindi pa kayo nakalilikas, "

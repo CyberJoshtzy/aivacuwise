@@ -53,6 +53,25 @@ table.data td { vertical-align: top; }
       <div class="kpi"><div class="label">Failed</div><div class="value" id="kFail" style="color:#B91C1C">0</div></div>
     </div>
 
+    <section class="panel" id="annPanel" hidden>
+      <div class="panel-head"><h2>Send a message to residents</h2><span class="subx" id="annCount"></span></div>
+      <p class="subx" style="margin:0 0 10px">Type the barangay's own announcement, for example which evacuation center is open, a weather warning, or relief schedule. Every resident with a registered mobile number gets it as a text.</p>
+      <form id="annForm" novalidate>
+        <label for="annText" class="sr-only">Message</label>
+        <textarea id="annText" class="input" rows="4" maxlength="400" style="height:auto;padding:10px 12px;line-height:1.5;width:100%" placeholder="Barangay Test: BUKAS na po ang Test Elementary School bilang evacuation center. Lumikas na po ang mga nakatira malapit sa ilog."></textarea>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
+          <span class="len" id="annLen">0 / 400 characters</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap" id="annTpl">
+            <button type="button" class="btn btn-ghost" data-tpl="open">Center is open</button>
+            <button type="button" class="btn btn-ghost" data-tpl="warn">Prepare to evacuate</button>
+            <button type="button" class="btn btn-ghost" data-tpl="relief">Relief schedule</button>
+            <button type="submit" class="btn btn-primary" id="annBtn">Send to Residents</button>
+          </div>
+        </div>
+        <div id="annMsg" class="subx" style="margin-top:8px" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+
     <div class="two">
       <section class="panel">
         <div class="panel-head"><h2>Send a test message</h2></div>
@@ -105,7 +124,7 @@ table.data td { vertical-align: top; }
   const me = await BL.requireAuth();
   BL.renderSidebar(me, 'sms.html');
   const $ = (id) => document.getElementById(id);
-  const KIND = { evacuation_start: 'Evacuation alert', evacuation_end: 'Safe to return', evacuation_resend: 'Reminder', checkin: 'Check-in notice', test: 'Test' };
+  const KIND = { evacuation_start: 'Evacuation alert', evacuation_end: 'Safe to return', evacuation_resend: 'Reminder', checkin: 'Check-in notice', test: 'Test', announcement: 'Announcement' };
   const LABEL = { sent: 'Sent', queued: 'Waiting', sending: 'Sending...', failed: 'Failed' };
   let log = [], filter = '';
 
@@ -134,10 +153,14 @@ table.data td { vertical-align: top; }
     } catch (e) { $('err').textContent = e.message; $('err').hidden = false; }
   }
 
+  let brgyName = 'Barangay', reachN = 0;
   async function loadReach() {
     if (me.role === 'city_admin') return;  // a City Admin sees each barangay on its Live Evacuation page
     try {
       const st = await BL.api('/sms/barangay-status');
+      reachN = st.with_number || 0;
+      $('annPanel').hidden = false;
+      $('annCount').textContent = 'Goes to ' + reachN + ' mobile number' + (reachN === 1 ? '' : 's');
       const miss = st.missing || [];
       $('reachPanel').hidden = false;
       $('reachTitle').textContent = st.can_text + ' of ' + st.residents_total + ' residents can get texts';
@@ -199,6 +222,32 @@ table.data td { vertical-align: top; }
       text: 'Messages that have not been sent yet will not be sent. Use this to clear test messages. Messages already sent are not affected.',
       ok: 'Yes, Cancel Them', danger: true, action: () => BL.api('/sms/cancel-waiting', { method: 'POST' }) })
       .then((ok) => { if (ok) { BL.toast('Waiting messages cancelled.'); loadStatus(); loadLog(); } });
+  });
+
+  try { const bs = await BL.api('/barangays'); const b = (bs || []).find((x) => x.id === me.barangay_id); if (b) brgyName = b.name; } catch (e) {}
+  const TPL = {
+    open: () => brgyName + ': BUKAS na po ang [pangalan ng evacuation center] bilang evacuation center. Lumikas na po ang mga nasa mababang lugar. Dalhin ang ID, gamot at tubig.',
+    warn: () => brgyName + ': Maghanda po sa posibleng paglikas dahil sa [bagyo/baha]. Ihanda ang go-bag, ID at gamot. Hintayin ang abiso ng barangay.',
+    relief: () => brgyName + ': Mamimigay po ng relief goods sa [lugar] ngayong [araw at oras]. Dalhin ang inyong ID.'
+  };
+  const annLen = () => { const n = $('annText').value.trim().length; $('annLen').textContent = n + ' / 400 characters' + (n > 160 ? ' (arrives as ' + Math.ceil(n / 150) + ' texts)' : n ? ' (1 text)' : ''); };
+  $('annText').addEventListener('input', annLen);
+  $('annTpl').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tpl]'); if (!b) return;
+    $('annText').value = TPL[b.dataset.tpl](); annLen(); $('annText').focus();
+  });
+  $('annForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('annText').value.trim();
+    if (text.length < 5) { $('annMsg').style.color = '#B91C1C'; $('annMsg').textContent = 'Type the message first.'; return; }
+    if (/\[[^\]]*\]/.test(text)) { $('annMsg').style.color = '#B91C1C'; $('annMsg').textContent = 'Replace the parts in [brackets] with the real details first.'; return; }
+    BL.confirmBox({ title: 'Send this message to ' + reachN + ' resident' + (reachN === 1 ? '' : 's') + '?',
+      text: '"' + text + '"', ok: 'Yes, Send', action: () => BL.api('/sms/announce', { method: 'POST', json: { message: text } }) })
+      .then((ok) => {
+        if (!ok) return;
+        $('annMsg').style.color = '#15803D'; $('annMsg').textContent = 'Message added to the sending list. Watch it in the message log below.';
+        $('annText').value = ''; annLen(); loadStatus(); loadLog();
+      });
   });
 
   $('testForm').addEventListener('submit', async (e) => {

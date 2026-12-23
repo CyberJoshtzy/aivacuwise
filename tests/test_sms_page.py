@@ -136,3 +136,58 @@ def test_counts_cover_last_evacuation_not_old_tests(client, staff_headers, db_se
     st = client.get("/sms/barangay-status", headers=staff_headers).json()
     assert st["counts"]["failed"] == 0
     assert st["scope"] in ("active", "last")
+
+
+def test_custom_evacuation_message_is_sent(
+    client, staff_headers, barangay, center, evacuee, monkeypatch
+):
+    monkeypatch.setattr(sms, "ENABLED", True)
+    text = "Barangay Test: BUKAS na po ang Test Elementary School. Lumikas na po ngayon."
+    r = client.post(
+        "/incidents",
+        json={
+            "disaster_type": "Flood",
+            "evacuation_center_id": center["id"],
+            "barangay_id": barangay["id"],
+            "sms_message": text,
+        },
+        headers=staff_headers,
+    )
+    assert r.status_code in (200, 201), r.text
+    alerts = [
+        m
+        for m in client.get("/sms/log", headers=staff_headers).json()
+        if m["kind"] == "evacuation_start"
+    ]
+    assert [m["body"] for m in alerts] == [text]
+
+
+def test_announcement_goes_to_every_registered_number(client, staff_headers, barangay, evacuee):
+    r = client.post(
+        "/evacuees",
+        json={
+            "full_name": "Ana Reyes",
+            "contact_number": "09181112222",
+            "registered_barangay_id": barangay["id"],
+        },
+    )
+    assert r.status_code in (200, 201)
+    r = client.post(
+        "/sms/announce",
+        json={"message": "  Relief goods  bukas ng 8 AM sa covered court. "},
+        headers=staff_headers,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["queued"] == 2
+    log = [
+        m
+        for m in client.get("/sms/log", headers=staff_headers).json()
+        if m["kind"] == "announcement"
+    ]
+    assert len(log) == 2 and log[0]["body"] == "Relief goods bukas ng 8 AM sa covered court."
+    again = client.post("/sms/announce", json={"message": "Another one"}, headers=staff_headers)
+    assert again.status_code == 429
+    assert (
+        client.post("/sms/announce", json={"message": " "}, headers=staff_headers).status_code
+        == 422
+    )

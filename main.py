@@ -419,6 +419,7 @@ def dashboard_summary(
                 {
                     "id": center.id,
                     "name": center.name,
+                    "address": center.address,
                     "capacity": center.capacity,
                     "occupancy": len(people),
                     "evacuees": [
@@ -927,6 +928,7 @@ class BLIncidentStart(_BLBaseModel):
     disaster_type: str
     evacuation_center_id: int | None = None
     barangay_id: int | None = None
+    sms_message: str | None = None  # the barangay's own wording for the evacuation alert
 
 
 class BLIncidentEnd(_BLBaseModel):
@@ -1016,6 +1018,7 @@ async def bl_start_incident(
         active_seconds=0,
         resumed_at=_now,
     )
+    i.sms_message = (payload.sms_message or "").strip() or None  # read by sms.py, not stored
     db.add(i)
     db.commit()
     db.refresh(i)
