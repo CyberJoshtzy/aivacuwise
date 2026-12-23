@@ -354,6 +354,9 @@ body.tv .res { max-height: none; }
       '<div class="field-group"><label for="sCenter">Evacuation center *</label><select id="sCenter" class="input" style="height:46px">' +
       (centers.length ? '<option value="" selected disabled>Select Evacuation Center</option>' + centers.map((c) => '<option value="' + c.id + '">' + BL.esc(c.name) + '</option>').join('') : '<option value="">No evacuation centers yet. Add one first.</option>') + '</select></div>' +
       '<div id="sSms" style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:#EEF3FF;font-size:15px;line-height:1.5;color:#1E2A44"></div>' +
+      '<div class="field-group"><label for="sText">Text message residents will receive <span style="font-weight:500;color:var(--muted)">(you can change it)</span></label>' +
+      '<textarea id="sText" class="input" rows="4" maxlength="400" style="height:auto;padding:10px 12px;line-height:1.5"></textarea>' +
+      '<div style="display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--muted);margin-top:4px"><span id="sTextLen"></span><button type="button" class="btn btn-ghost btn-sm" id="sTextReset" hidden>Use standard message</button></div></div>' +
       '</div>' +
       '<div class="dialog-foot"><span></span><div style="display:flex;gap:10px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" id="sGo" disabled>Start Evacuation</button></div></div>', 620);
     const f = (id) => m.el.querySelector('#' + id);
@@ -367,9 +370,26 @@ body.tv .res { max-height: none; }
     };
     smsNote();
     f('sCenter').addEventListener('change', smsNote);
+    let edited = false;
+    const stdText = () => {
+      const c = centers.find((x) => String(x.id) === f('sCenter').value);
+      const where = c ? c.name + ((c.address || '').trim() ? ' (' + c.address.trim() + ')' : '') : 'pinakamalapit na evacuation center';
+      return 'AiVacuwise - ' + brgyName(brgyId) + ': May ' + (kind || '[disaster]') + ' evacuation. BUKAS na po ang evacuation center: ' + where + '. Lumikas na po roon. Dalhin ang ID, gamot at tubig. Humarap sa camera pagpasok.';
+    };
+    const textLen = () => {
+      const n = f('sText').value.trim().length;
+      f('sTextLen').textContent = n + ' / 400 characters' + (n > 160 ? ' (arrives as ' + Math.ceil(n / 150) + ' texts)' : ' (1 text)');
+      f('sTextReset').hidden = !edited;
+    };
+    const fillText = () => { if (!edited) f('sText').value = stdText(); textLen(); };
+    f('sText').addEventListener('input', () => { edited = true; textLen(); });
+    f('sTextReset').addEventListener('click', () => { edited = false; fillText(); });
+    f('sCenter').addEventListener('change', fillText);
+    fillText();
     f('types').addEventListener('click', (e) => {
       const b = e.target.closest('.type'); if (!b) return;
       kind = b.dataset.k;
+      fillText();
       f('types').querySelectorAll('.type').forEach((x) => x.setAttribute('aria-checked', x === b));
       f('sGo').disabled = !f('sCenter').value;
     });
@@ -378,6 +398,9 @@ body.tv .res { max-height: none; }
       f('sGo').disabled = true;
       const body = { disaster_type: kind };
       if (f('sCenter').value) body.evacuation_center_id = Number(f('sCenter').value);
+      const txt = f('sText').value.trim();
+      if (edited && txt.length < 5) { f('sErr').textContent = 'Type the text message for residents, or click "Use standard message".'; f('sErr').hidden = false; f('sGo').disabled = false; return; }
+      if (edited) body.sms_message = txt;
       if (city) body.barangay_id = brgyId;
       try {
         await BL.api('/incidents', { method: 'POST', json: body });
@@ -457,8 +480,8 @@ body.tv .res { max-height: none; }
       '<label class="radio"><input type="radio" name="tg" value="not_evacuated" checked><span><strong>Only residents not yet evacuated</strong><br><span style="font-size:15px;color:var(--muted)">Skips families whose members are all inside a center.</span></span></label>' +
       '<label class="radio"><input type="radio" name="tg" value="all"><span><strong>Everyone in the barangay</strong><br><span style="font-size:15px;color:var(--muted)">All registered mobile numbers, including those already evacuated.</span></span></label>' +
       '<div class="field-group"><label for="sMsg">Message <span style="font-weight:500;color:var(--muted)">(leave blank to use the standard reminder)</span></label>' +
-      '<textarea id="sMsg" class="input" rows="3" maxlength="300" style="height:auto;padding:10px 12px" placeholder="PAALALA: Patuloy po ang evacuation. Kung hindi pa kayo nakalilikas, pumunta na po sa evacuation center."></textarea>' +
-      '<div style="font-size:15px;color:var(--muted);margin-top:4px"><span id="sLen">0</span> / 300 characters. Long messages are sent as more than one text.</div></div></div>' +
+      '<textarea id="sMsg" class="input" rows="3" maxlength="400" style="height:auto;padding:10px 12px" placeholder="PAALALA: Patuloy po ang evacuation. Kung hindi pa kayo nakalilikas, pumunta na po sa evacuation center."></textarea>' +
+      '<div style="font-size:15px;color:var(--muted);margin-top:4px"><span id="sLen">0</span> / 400 characters. Long messages are sent as more than one text.</div></div></div>' +
       '<div class="dialog-foot"><span></span><div style="display:flex;gap:10px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="submit" class="btn btn-primary" id="sGo">Send Alert</button></div></div></form>', 620);
     const g = (id) => m.el.querySelector('#' + id);
     g('sMsg').addEventListener('input', () => { g('sLen').textContent = g('sMsg').value.length; });
