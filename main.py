@@ -1961,6 +1961,10 @@ import resident
 
 app.include_router(resident.router)
 
+import system_mode
+
+app.include_router(system_mode.router)
+
 
 # Live updates for every laptop: after any change (save, edit, delete, approve, relief record,
 # SMS action...), tell every open page to refresh, not only the pages of the endpoints that
