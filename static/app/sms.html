@@ -58,10 +58,12 @@ table.data td { vertical-align: top; }
       <p class="subx" style="margin:0 0 10px">Type the barangay's own announcement, for example which evacuation center is open, a weather warning, or relief schedule. Every resident with a registered mobile number gets it as a text.</p>
       <form id="annForm" novalidate>
         <label for="annText" class="sr-only">Message</label>
-        <textarea id="annText" class="input" rows="4" maxlength="400" style="height:auto;padding:10px 12px;line-height:1.5;width:100%" placeholder="Barangay Test: BUKAS na po ang Test Elementary School bilang evacuation center. Lumikas na po ang mga nakatira malapit sa ilog."></textarea>
+        <textarea id="annText" class="input" rows="4" maxlength="400" style="height:auto;padding:10px 12px;line-height:1.5;width:100%" placeholder="Type the message to residents"></textarea>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
           <span class="len" id="annLen">0 / 400 characters</span>
-          <div style="display:flex;gap:8px;flex-wrap:wrap" id="annTpl">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" id="annTpl">
+            <label for="annCenter" class="sr-only">Evacuation center</label>
+            <select id="annCenter" class="input" style="height:40px;width:auto;max-width:260px;margin:0" hidden></select>
             <button type="button" class="btn btn-ghost" data-tpl="open">Center is open</button>
             <button type="button" class="btn btn-ghost" data-tpl="warn">Prepare to evacuate</button>
             <button type="button" class="btn btn-ghost" data-tpl="relief">Relief schedule</button>
@@ -224,18 +226,41 @@ table.data td { vertical-align: top; }
       .then((ok) => { if (ok) { BL.toast('Waiting messages cancelled.'); loadStatus(); loadLog(); } });
   });
 
-  try { const bs = await BL.api('/barangays'); const b = (bs || []).find((x) => x.id === me.barangay_id); if (b) brgyName = b.name; } catch (e) {}
+  let annCenters = [], annDisaster = '';
+  try {
+    const [bs, cs, inc] = await Promise.all([
+      BL.api('/barangays'), BL.api('/evacuation_centers'), BL.api('/incidents').catch(() => [])
+    ]);
+    const b = (bs || []).find((x) => x.id === me.barangay_id); if (b) brgyName = b.name;
+    annCenters = (cs || []).filter((c) => c.barangay_id === me.barangay_id);
+    const latest = (inc || []).find((i) => i.barangay_id === me.barangay_id);
+    if (latest) {
+      annDisaster = latest.disaster_type || '';
+      const ci = annCenters.findIndex((c) => c.id === latest.evacuation_center_id);
+      if (ci > 0) annCenters.unshift(annCenters.splice(ci, 1)[0]);  // the center of the latest evacuation first
+    }
+  } catch (e) {}
+  $('annCenter').innerHTML = annCenters.map((c) => '<option value="' + c.id + '">' + BL.esc(c.name) + '</option>').join('');
+  $('annCenter').hidden = annCenters.length < 2;
+  const pickCenter = () => annCenters.find((c) => String(c.id) === $('annCenter').value) || annCenters[0] || null;
+  const centerText = (c) => c ? c.name + ((c.address || '').trim() ? ' (' + c.address.trim() + ')' : '') : 'barangay hall';
+  const today = () => new Date().toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric' });
+  const hazard = () => ({ Flood: 'pagbaha', Typhoon: 'bagyo', Fire: 'sunog', Earthquake: 'lindol', Landslide: 'pagguho ng lupa', Tsunami: 'tsunami' })[annDisaster] || 'malakas na ulan at pagbaha';
   const TPL = {
-    open: () => brgyName + ': BUKAS na po ang [pangalan ng evacuation center] bilang evacuation center. Lumikas na po ang mga nasa mababang lugar. Dalhin ang ID, gamot at tubig.',
-    warn: () => brgyName + ': Maghanda po sa posibleng paglikas dahil sa [bagyo/baha]. Ihanda ang go-bag, ID at gamot. Hintayin ang abiso ng barangay.',
-    relief: () => brgyName + ': Mamimigay po ng relief goods sa [lugar] ngayong [araw at oras]. Dalhin ang inyong ID.'
+    open: () => brgyName + ': BUKAS na po ang ' + centerText(pickCenter()) + ' bilang evacuation center. Lumikas na po ang mga nakatira sa mababang lugar at malapit sa ilog. Dalhin ang ID, gamot, tubig at damit. Humarap sa camera pagpasok.',
+    warn: () => brgyName + ': Maghanda po sa posibleng paglikas dahil sa ' + hazard() + '. Ihanda ang go-bag na may ID, gamot, tubig, flashlight at damit. Pakinggan ang abiso ng barangay. Evacuation center: ' + (pickCenter() ? pickCenter().name : 'barangay hall') + '.',
+    relief: () => brgyName + ': Mamimigay po ng relief goods sa ' + centerText(pickCenter()) + ' ngayong ' + today() + ', 9:00 AM hanggang 12:00 NN. Dalhin ang inyong ID o family card. Isang kinatawan lamang bawat pamilya.'
   };
   const annLen = () => { const n = $('annText').value.trim().length; $('annLen').textContent = n + ' / 400 characters' + (n > 160 ? ' (arrives as ' + Math.ceil(n / 150) + ' texts)' : n ? ' (1 text)' : ''); };
   $('annText').addEventListener('input', annLen);
+  let lastTpl = 'open';
   $('annTpl').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tpl]'); if (!b) return;
-    $('annText').value = TPL[b.dataset.tpl](); annLen(); $('annText').focus();
+    lastTpl = b.dataset.tpl;
+    $('annText').value = TPL[lastTpl](); annLen(); $('annText').focus();
   });
+  $('annCenter').addEventListener('change', () => { $('annText').value = TPL[lastTpl](); annLen(); });
+  $('annText').value = TPL.open(); annLen();  // start with a real, ready-to-send message
   $('annForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const text = $('annText').value.trim();
