@@ -47,7 +47,7 @@ def test_csv_download_has_one_row_per_measurement(client, staff_headers, evacuee
     resp = client.get("/recognition/timings.csv", headers=staff_headers)
     assert resp.status_code == 200, resp.text
     lines = [x for x in resp.text.lstrip("﻿").splitlines() if x.strip()]
-    assert lines[0].startswith("No.,Day,Date,Face detected (time)")
+    assert lines[0].startswith("No.,Day,Date,Evacuee,Evacuation center,Action,Face detected (time)")
     assert len(lines) == 3  # header + 2 measurements
     assert "Juan Dela Cruz" in lines[1]
 
@@ -74,7 +74,8 @@ def test_csv_shows_philippine_time(client, staff_headers, evacuee, center):
     resp = client.get("/recognition/timings.csv", headers=staff_headers)
     text = resp.text.lstrip("﻿")
     assert "Face detected (time)" in text
-    assert 'Thursday,"December 10, 2026",4:00:00.000 PM,4:00:00.500 PM,4:00:00.600 PM' in text
+    assert 'Thursday,"December 10, 2026",Juan Dela Cruz,' in text
+    assert "Check-in,4:00:00 PM,4:00:00 PM,4:00:00 PM" in text
 
 
 def test_xlsx_download_is_a_real_spreadsheet_with_philippine_times(
@@ -93,6 +94,6 @@ def test_xlsx_download_is_a_real_spreadsheet_with_philippine_times(
     styles = z.read("xl/styles.xml").decode()
     assert "Juan Dela Cruz" in sheet
     assert "Thursday" in sheet and "December 10, 2026" in sheet
-    assert "4:00:00.000 PM" in sheet and "4:00:00.600 PM" in sheet
+    assert "4:00:00 PM" in sheet and ".000 PM" not in sheet
     assert "Face recognized (time)" in sheet
     assert styles

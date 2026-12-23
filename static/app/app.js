@@ -288,7 +288,7 @@ const BL = (() => {
 
   // Live updates: the server sends a small "something changed" signal; pages re-fetch.
   function connectLive(onChange, badgeEl) {
-    let ws, retry;
+    let ws, retry, burst;
     const setBadge = (state) => {
       if (!badgeEl) return;
       badgeEl.className = 'live-badge ' + (state === 'on' ? 'on' : 'off');
@@ -298,7 +298,8 @@ const BL = (() => {
       const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
       ws = new WebSocket(proto + location.host + '/ws/dashboard?token=' + encodeURIComponent(token()));
       ws.onopen = () => setBadge('on');
-      ws.onmessage = (ev) => { let m = null; try { m = JSON.parse(ev.data); } catch (e) {} onChange(m); };
+      // several changes in a burst (e.g. a family transfer) refresh the page once
+      ws.onmessage = (ev) => { let m = null; try { m = JSON.parse(ev.data); } catch (e) {} clearTimeout(burst); burst = setTimeout(() => onChange(m), 300); };
       ws.onclose = () => { setBadge('off'); clearTimeout(retry); retry = setTimeout(open, 3000); };
       ws.onerror = () => ws.close();
     };

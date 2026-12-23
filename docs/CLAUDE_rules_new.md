@@ -8,7 +8,7 @@ AiVacuwise is an undergraduate Computer Engineering thesis prototype: a quick, s
 
 - **Laptop server** (Ubuntu 24.04 LTS, i5-7200U, 8 GB RAM): runs PostgreSQL 16 and Redis 7 in Docker, and this FastAPI backend as a systemd service (`aivacuwise.service`, port 8000).
 - **Raspberry Pi edge device** (`pi_client/`, separate from this repo's backend): does facial recognition with `face_recognition` (dlib) and calls this API (`GET /evacuees/enrolled_faces`, `POST /checkin`). BLE tracker scanning will also run there.
-- **Frontend**: plain HTML/CSS/JS in `static/app/`, plus `static/kiosk.html` and `static/dashboard.html`. No build tools, no CDN. Fonts are stored locally.
+- **Frontend**: plain HTML/CSS/JS in `static/app/`. No build tools, no CDN. Fonts are stored locally. (`/dashboard` and `/kiosk` redirect to the app pages.)
 - The system **must keep working with no internet**. Cloud services (Railway, Aiven, ngrok) are optional and must never be required for a core flow.
 
 ## Commands

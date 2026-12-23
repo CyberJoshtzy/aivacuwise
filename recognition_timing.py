@@ -165,12 +165,12 @@ HEADERS = [
     "No.",
     "Day",
     "Date",
-    "Face detected (time)",
-    "Face recognized (time)",
-    "Checked in (time)",
     "Evacuee",
     "Evacuation center",
     "Action",
+    "Face detected (time)",
+    "Face recognized (time)",
+    "Checked in (time)",
     "Recognition time (s)",
     "Saving time (s)",
     "Total time (s)",
@@ -179,7 +179,7 @@ HEADERS = [
     "Camera resolution",
     "Frame scale",
 ]
-WIDTHS = [6, 12, 20, 22, 22, 22, 30, 26, 10, 12, 12, 12, 14, 14, 12, 10]
+WIDTHS = [6, 12, 20, 30, 26, 10, 20, 20, 18, 12, 12, 12, 14, 14, 12, 10]
 
 # Times are stored in UTC. The files show Philippine time (UTC+8, no daylight saving): the
 # exact moments the ENTRANCE CAMERA detected, recognized and checked in each evacuee
@@ -188,8 +188,8 @@ PH = timedelta(hours=8)
 
 
 def _clock(d):
-    """5:15:41.402 PM"""
-    return (d.strftime("%I:%M:%S.%f")[:-3] + d.strftime(" %p")).lstrip("0") if d else ""
+    """4:30:31 PM (whole seconds; the exact durations are in the seconds columns)."""
+    return d.strftime("%I:%M:%S %p").lstrip("0") if d else ""
 
 
 def _timing_rows(db, user):
@@ -210,12 +210,12 @@ def _timing_rows(db, user):
                 len(out) + 1,
                 day.strftime("%A") if day else "",
                 (day.strftime("%B ") + str(day.day) + day.strftime(", %Y")) if day else "",
-                _clock(seen),
-                _clock(rec),
-                _clock(saved),
                 names.get(r.evacuee_id, "Evacuee #%s" % r.evacuee_id),
                 centers.get(r.center_id, "Center #%s" % r.center_id),
                 "Check-in" if r.action == "check_in" else "Transfer",
+                _clock(seen),
+                _clock(rec),
+                _clock(saved),
                 r.recognition_s,
                 r.save_s,
                 r.total_s,
@@ -231,7 +231,7 @@ def _timing_rows(db, user):
 @router.get("/recognition/timings.xlsx")
 def timings_xlsx(db: Session = Depends(get_db), user=Depends(auth.get_current_user)):
     """The same measurements as an Excel file: day, date and exact clock times, e.g.
-    Thursday | December 10, 2026 | 5:15:41.402 PM."""
+    Thursday | December 10, 2026 | 5:15:41 PM."""
     data = build_xlsx(
         HEADERS,
         _timing_rows(db, user),

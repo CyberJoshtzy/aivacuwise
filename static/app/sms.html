@@ -112,6 +112,7 @@ table.data td { vertical-align: top; }
             <button type="button" data-f="wait" aria-pressed="false">Waiting</button>
             <button type="button" data-f="failed" aria-pressed="false">Failed</button>
           </div>
+          <button type="button" class="btn btn-primary" id="retryAll" hidden>Resend All Failed</button>
           <button type="button" class="btn btn-ghost" id="cancelAll" hidden>Cancel All Waiting</button>
         </div>
       </div>
@@ -120,7 +121,7 @@ table.data td { vertical-align: top; }
     </section>
   </main>
 </div>
-<script src="app.js?v=59"></script>
+<script src="app.js?v=60"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth();
@@ -184,6 +185,10 @@ table.data td { vertical-align: top; }
     const list = log.filter((m) => !filter || (filter === 'wait' ? (m.status === 'queued' || m.status === 'sending') : m.status === filter));
     $('listTitle').textContent = 'Message log (' + list.length + ')';
     $('cancelAll').hidden = !log.some((m) => m.status === 'queued' || m.status === 'sending');
+    const dayAgo = Date.now() - 24 * 3600 * 1000;
+    const canRetry = log.filter((m) => m.status === 'failed' && !/^Cancelled/.test(m.error || '') && BL.parseT(m.created_at).getTime() >= dayAgo).length;
+    $('retryAll').hidden = !canRetry;
+    $('retryAll').textContent = 'Resend All Failed (' + canRetry + ')';
     $('rows').innerHTML = list.map((m) => {
       const t = BL.parseT(m.created_at);
       const act = m.status === 'failed' ? '<button type="button" class="btn btn-ghost" data-retry="' + m.id + '">Send Again</button>'
@@ -217,6 +222,16 @@ table.data td { vertical-align: top; }
       else return;
       loadStatus(); loadLog();
     } catch (err) { BL.toast(err.message); }
+  });
+
+  $('retryAll').addEventListener('click', async () => {
+    $('retryAll').disabled = true;
+    try {
+      const r = await BL.api('/sms/retry-failed', { method: 'POST' });
+      BL.toast(r.queued + (r.queued === 1 ? ' message' : ' messages') + ' will be sent again.');
+      loadStatus(); loadLog();
+    } catch (err) { BL.toast(err.message); }
+    $('retryAll').disabled = false;
   });
 
   $('cancelAll').addEventListener('click', () => {
@@ -288,6 +303,7 @@ table.data td { vertical-align: top; }
   });
 
   loadStatus(); loadLog(); loadReach();
+  BL.connectLive(() => { loadStatus(); loadLog(); });
   setInterval(() => { if (!document.hidden) loadReach(); }, 30000);
   setInterval(() => { if (!document.hidden) { loadStatus(); loadLog(); } }, 4000);
 })();

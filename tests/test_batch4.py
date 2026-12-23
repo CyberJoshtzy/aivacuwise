@@ -3,6 +3,8 @@
 import base64
 import io
 
+import pytest
+
 
 def _id(obj):
     return obj["id"] if isinstance(obj, dict) else obj.id
@@ -41,6 +43,7 @@ def test_encode_requires_login(client):
 
 
 def test_encode_reports_missing_face(client, admin_headers):
+    pytest.importorskip("face_recognition")
     r = client.post(
         "/faces/encode",
         json={"images": [_blank_jpeg()], "angles": ["front"]},
@@ -53,6 +56,7 @@ def test_encode_reports_missing_face(client, admin_headers):
 
 
 def test_encode_reports_unreadable_photo(client, admin_headers):
+    pytest.importorskip("face_recognition")
     r = client.post(
         "/faces/encode",
         json={"images": ["not-an-image"], "angles": ["left"]},
