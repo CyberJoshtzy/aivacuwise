@@ -207,6 +207,7 @@ table.data tr.selected td { background: #FFF8EE; }
 .sync-badge .sdot { width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; flex-shrink: 0; background: #9AA5BE; }
 .sync-badge.ok .sdot { background: #4ADE80; }
 .sync-badge.off .sdot { background: #FBBF24; }
+.sync-badge.down .sdot { background: #F87171; }
 .sync-badge:not([hidden]) + .signout { margin-top: 0; }
 
 /* ---- Readability update: sidebar groups, active tag, text size, camera status ---- */

@@ -43,8 +43,9 @@ ENROLLED_FACES_REFRESH_SECONDS = 60
 
 # Detection runs on a smaller copy of each frame for speed. 0.25 = quarter size (Pi).
 # With a 1920x1080 picture, 0.25 means faces are searched in a 480x270 copy.
-# Raise to 0.35 or 0.5 to catch faces farther away (slower on the Pi).
-FRAME_SCALE = 0.25
+# 0.35 (tested on the Pi 5, Dec 2026) finds faces about 2 to 3 meters away and still
+# keeps up; 0.25 is faster but misses people farther from the camera.
+FRAME_SCALE = 0.35
 
 # True shows a window with boxes and names (needs a screen). False prints to the terminal only.
 SHOW_PREVIEW = True
@@ -65,6 +66,7 @@ CAMERA_HEIGHT = 1080
 CAMERA_FPS = 30
 
 # Width of the live picture sent to TV Mode, and its JPEG quality (1 to 100).
-# Higher = sharper on the TV, but more network traffic.
-STREAM_WIDTH = 1280
-STREAM_QUALITY = 85
+# Higher = sharper on the TV, but more network traffic and a busier Pi.
+# 960 at 75 keeps TV Mode smooth (about 15 pictures per second) while names stay readable.
+STREAM_WIDTH = 960
+STREAM_QUALITY = 75

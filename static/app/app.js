@@ -242,7 +242,8 @@ const BL = (() => {
     }
   }
 
-  // Cloud sync badge: shows whether this server's data has reached the city's cloud hub.
+  // Online / offline badge: the system works fully on the local network either way;
+  // internet only adds cloud sync, the online website and email password reset.
   let syncTimer = null;
   function startSyncBadge() {
     const box = document.getElementById('syncBadge');
@@ -254,23 +255,31 @@ const BL = (() => {
       document.getElementById('syncSub').textContent = sub || '';
     };
     const tick = async () => {
-      let d;
-      try { d = await api('/sync/info'); } catch (e) { box.hidden = true; return; }
-      if (d.role === 'hub') {
-        const n = (d.servers || []).length;
-        const last = (d.servers || []).map((x) => x.last_received_at).filter(Boolean).sort().pop();
-        show('ok', 'Cloud hub', n + (n === 1 ? ' server' : ' servers') + ' connected' + (last ? ', last update ' + ago(last) : ''));
+      let info = null, mode = null;
+      try { mode = await api('/system/mode'); } catch (e) {
+        show('down', 'Server not reachable', 'Check that this device is on the barangay Wi-Fi and the laptop server is on.');
         return;
       }
-      if (!d.configured) { box.hidden = true; return; }
-      const fresh = d.last_pull_at && (Date.now() - parseT(d.last_pull_at).getTime()) < 120000;
-      const waiting = d.waiting ? d.waiting + (d.waiting === 1 ? ' change' : ' changes') + ' waiting' : '';
-      if (fresh) show('ok', 'Synced with cloud', ago(d.last_pull_at) + (waiting ? ', ' + waiting : ''));
-      else show('off', 'Offline from cloud', (waiting || 'No changes waiting') + '. Last sync ' + (d.last_pull_at ? ago(d.last_pull_at) : 'never') + '.');
+      try { info = await api('/sync/info'); } catch (e) { info = null; }
+      if (info && info.role === 'hub') {
+        const n = (info.servers || []).length;
+        const last = (info.servers || []).map((x) => x.last_received_at).filter(Boolean).sort().pop();
+        show('ok', 'Online: cloud hub', n + (n === 1 ? ' server' : ' servers') + ' connected' + (last ? ', last update ' + ago(last) : ''));
+        return;
+      }
+      const waiting = mode.waiting ? mode.waiting + (mode.waiting === 1 ? ' change' : ' changes') + ' waiting to sync' : '';
+      if (mode.online) {
+        const synced = mode.sync_configured && mode.last_sync_at ? 'Synced with cloud ' + ago(mode.last_sync_at) : 'Everything works';
+        show('ok', 'Online', synced + (waiting ? ', ' + waiting : '') + '.');
+      } else {
+        show('off', 'Offline mode', 'Everything here still works and is saved on this laptop.' + (waiting ? ' ' + waiting + ', sent when internet returns.' : ''));
+      }
     };
     clearInterval(syncTimer);
     tick();
     syncTimer = setInterval(tick, 30000);
+    window.addEventListener('online', tick);
+    window.addEventListener('offline', tick);
   }
 
   let toastTimer;
@@ -288,7 +297,7 @@ const BL = (() => {
 
   // Live updates: the server sends a small "something changed" signal; pages re-fetch.
   function connectLive(onChange, badgeEl) {
-    let ws, retry;
+    let ws, retry, burst;
     const setBadge = (state) => {
       if (!badgeEl) return;
       badgeEl.className = 'live-badge ' + (state === 'on' ? 'on' : 'off');
@@ -298,7 +307,8 @@ const BL = (() => {
       const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
       ws = new WebSocket(proto + location.host + '/ws/dashboard?token=' + encodeURIComponent(token()));
       ws.onopen = () => setBadge('on');
-      ws.onmessage = (ev) => { let m = null; try { m = JSON.parse(ev.data); } catch (e) {} onChange(m); };
+      // several changes in a burst (e.g. a family transfer) refresh the page once
+      ws.onmessage = (ev) => { let m = null; try { m = JSON.parse(ev.data); } catch (e) {} clearTimeout(burst); burst = setTimeout(() => onChange(m), 300); };
       ws.onclose = () => { setBadge('off'); clearTimeout(retry); retry = setTimeout(open, 3000); };
       ws.onerror = () => ws.close();
     };

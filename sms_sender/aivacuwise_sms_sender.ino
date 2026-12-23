@@ -7,8 +7,8 @@
     A7670E R  -> ESP32 GPIO17 (S pin of D17)
     A7670E G  -> common GND (breadboard blue rail / any G pin)
     A7670E V  -> 5V 2A supply +   (supply - to the module's other G)
-    Green LED -> GPIO25 through 220 ohm  (blinks when an SMS is sent)
-    Red LED   -> GPIO26 through 220 ohm  (on when Wi-Fi, server or GSM has a problem)
+    Green LED -> GPIO25 through 220 ohm  (blinks twice when an SMS is sent)
+    Red LED   -> GPIO26 through 220 ohm  (blinks 3 times and stays on when an SMS fails, or Wi-Fi/server/GSM has a problem)
 
   What it does
     1. Connects to the barangay Wi-Fi.
@@ -49,6 +49,14 @@ bool gsmReady = false;
 
 // ---------- small helpers ----------
 void red(bool on) { digitalWrite(LED_RED, on ? HIGH : LOW); }
+
+void blinkRed(int times) {                          // a message could not be sent
+  for (int i = 0; i < times; i++) {
+    digitalWrite(LED_RED, HIGH); delay(150);
+    digitalWrite(LED_RED, LOW);  delay(150);
+  }
+  digitalWrite(LED_RED, HIGH);                      // stays on until a message goes through
+}
 
 void blinkGreen(int times) {
   for (int i = 0; i < times; i++) {
@@ -153,7 +161,7 @@ bool sendLongSms(const String& phone, const String& text, String& err) {
     if (!sendSms(phone, part, err)) return false;
     pos = end;
     while (pos < (int)body.length() && body[pos] == ' ') pos++;
-    delay(1500);
+    delay(1000);
   }
   return true;
 }
@@ -207,8 +215,8 @@ void report(const String& id, bool ok, const String& err) {
   http.end();
 }
 
-void poll() {
-  if (!wifiUp()) { red(true); return; }
+bool poll() {                                       // true when a message was handled
+  if (!wifiUp()) { red(true); return false; }
   HTTPClient http;
   http.begin(String(SERVER_URL) + "/sms/device/next");
   http.addHeader("X-SMS-Key", SMS_KEY);
@@ -216,7 +224,7 @@ void poll() {
   if (code == 204) {                                // nothing to send
     http.end();
     red(!gsmReady);
-    return;
+    return false;
   }
   if (code != 200) {
     Serial.printf("!! Server answered HTTP %d. ", code);
@@ -225,7 +233,7 @@ void poll() {
     else Serial.println("Is the laptop server running and reachable?");
     http.end();
     red(true);
-    return;
+    return false;
   }
   String json = http.getString();
   http.end();
@@ -239,8 +247,9 @@ void poll() {
   bool ok = gsmReady && sendLongSms(phone, body, err);
   if (!gsmReady && err.length() == 0) err = "GSM module not ready";
   report(id, ok, err);
-  if (ok) { blinkGreen(3); red(false); }
-  else    { red(true); gsmReady = false; }      // check the module again next time
+  if (ok) { red(false); blinkGreen(2); }            // green = sent
+  else    { blinkRed(3); gsmReady = false; }        // red = failed; resend it from the website
+  return true;
 }
 
 // ---------- main ----------
@@ -272,6 +281,6 @@ void loop() {
 
   if (millis() - lastPoll >= POLL_MS) {
     lastPoll = millis();
-    poll();
+    if (poll()) lastPoll = 0;                       // more may be waiting: ask again right away
   }
 }

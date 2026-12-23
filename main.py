@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, or_
@@ -489,7 +489,8 @@ async def dashboard_websocket(websocket: WebSocket, token: str, db: Session = De
 
 @app.get("/dashboard")
 def dashboard_page():
-    return FileResponse("static/dashboard.html")
+    # The first prototype page was replaced by the full website; old links still work.
+    return RedirectResponse("/static/app/dashboard.html", status_code=307)
 
 
 @app.post("/households", response_model=schemas.HouseholdOut)
@@ -629,7 +630,8 @@ def household_status(household_id: int, db: Session = Depends(get_db)):
 
 @app.get("/kiosk")
 async def kiosk():
-    return FileResponse("static/kiosk.html")
+    # The old kiosk page was replaced by Live Evacuation; old links still work.
+    return RedirectResponse("/static/app/live.html", status_code=307)
 
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -1219,6 +1221,9 @@ def bl_faces_encode(payload: BLFaceImages, user=_BLDepends(auth.get_current_user
 
     from PIL import Image
 
+    images = payload.images or []
+    if not 1 <= len(images) <= 5:
+        raise _BLHTTPException(status_code=422, detail="Send between 1 and 5 photos.")
     try:
         import face_recognition
         import numpy as np
@@ -1226,9 +1231,6 @@ def bl_faces_encode(payload: BLFaceImages, user=_BLDepends(auth.get_current_user
         raise _BLHTTPException(  # noqa: B904
             status_code=503, detail="Face recognition is not installed on the server."
         )
-    images = payload.images or []
-    if not 1 <= len(images) <= 5:
-        raise _BLHTTPException(status_code=422, detail="Send between 1 and 5 photos.")
     angles = payload.angles or []
     photos, encodings = [], []
     for idx, data in enumerate(images):
@@ -1958,6 +1960,39 @@ app.include_router(admin_auth.router)
 import resident
 
 app.include_router(resident.router)
+
+import system_mode
+
+app.include_router(system_mode.router)
+
+
+# Live updates for every laptop: after any change (save, edit, delete, approve, relief record,
+# SMS action...), tell every open page to refresh, not only the pages of the endpoints that
+# broadcast on their own. Pages wait 0.3 s and refresh once, so a burst counts as one.
+_BL_LIVE_SKIP = (
+    "/login",
+    "/resident/login",
+    "/password/",
+    "/sms/device/",
+    "/faces/check",
+    "/camera/heartbeat",
+    "/recognition/timings",
+    "/gps_pings",
+    "/sync/",
+    "/ws",
+)
+
+
+@app.middleware("http")
+async def _bl_live_updates(request, call_next):
+    response = await call_next(request)
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and response.status_code < 400
+        and not request.url.path.startswith(_BL_LIVE_SKIP)
+    ):
+        await _bl_notify(None)
+    return response
 
 
 # no-cache for app pages: browsers always check for updated HTML and JS

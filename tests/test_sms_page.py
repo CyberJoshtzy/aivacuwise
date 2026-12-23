@@ -191,3 +191,41 @@ def test_announcement_goes_to_every_registered_number(client, staff_headers, bar
         client.post("/sms/announce", json={"message": " "}, headers=staff_headers).status_code
         == 422
     )
+
+
+def test_resend_all_failed_skips_cancelled_and_old(client, staff_headers, db_session, barangay):
+    import datetime as dt
+
+    a = _add(db_session, barangay["id"], "failed")
+    c = sms.SmsMessage(
+        phone="+639170000002",
+        body="x",
+        kind="test",
+        barangay_id=barangay["id"],
+        status="failed",
+        error="Cancelled by brgytest",
+    )
+    old = sms.SmsMessage(
+        phone="+639170000003",
+        body="x",
+        kind="test",
+        barangay_id=barangay["id"],
+        status="failed",
+        created_at=dt.datetime.utcnow() - dt.timedelta(days=2),
+    )
+    db_session.add_all([c, old])
+    db_session.commit()
+    r = client.post("/sms/retry-failed", headers=staff_headers)
+    assert r.status_code == 200 and r.json()["queued"] == 1
+    db_session.expire_all()
+    assert db_session.get(sms.SmsMessage, a).status == "queued"
+
+
+def test_device_takes_each_message_once(client, db_session, barangay, monkeypatch):
+    monkeypatch.setenv("SMS_DEVICE_KEY", "k")
+    _add(db_session, barangay["id"], "queued", "+639170000001")
+    _add(db_session, barangay["id"], "queued", "+639170000002")
+    first = client.get("/sms/device/next", headers={"X-SMS-Key": "k"}).json()
+    second = client.get("/sms/device/next", headers={"X-SMS-Key": "k"}).json()
+    assert first["id"] != second["id"]
+    assert client.get("/sms/device/next", headers={"X-SMS-Key": "k"}).status_code == 204

@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel
-from sqlalchemy import Column, DateTime, Integer, String, event
+from sqlalchemy import Column, DateTime, Integer, String, event, or_
 from sqlalchemy.orm import Session
 
 import auth
@@ -227,18 +227,33 @@ def device_next(x_sms_key: str | None = Header(None), db: Session = Depends(get_
     db.query(SmsMessage).filter(SmsMessage.status == "sending", SmsMessage.sent_at < stale).update(
         {"status": "queued"}
     )
-    m = (
-        db.query(SmsMessage)
-        .filter(SmsMessage.status == "queued")
-        .order_by(SmsMessage.kind.notin_(["evacuation_start", "evacuation_resend"]), SmsMessage.id)
-        .first()
-    )  # evacuation alerts first
-    if not m:
+    urgent = ["evacuation_start", "evacuation_resend", "announcement"]
+    for _ in range(5):  # a second SMS device may take the same message at the same moment
+        m = (
+            db.query(SmsMessage)
+            .filter(SmsMessage.status == "queued")
+            .order_by(SmsMessage.kind.notin_(urgent), SmsMessage.id)
+            .first()
+        )  # evacuation alerts and announcements first
+        if not m:
+            db.commit()
+            return Response(status_code=204)
+        taken = (
+            db.query(SmsMessage)
+            .filter(SmsMessage.id == m.id, SmsMessage.status == "queued")
+            .update(
+                {
+                    "status": "sending",
+                    "attempts": SmsMessage.attempts + 1,
+                    "sent_at": datetime.utcnow(),
+                },
+                synchronize_session=False,
+            )
+        )
         db.commit()
-        return Response(status_code=204)
-    m.status, m.attempts, m.sent_at = "sending", m.attempts + 1, datetime.utcnow()
-    db.commit()
-    return {"id": m.id, "phone": m.phone, "body": m.body}
+        if taken:
+            return {"id": m.id, "phone": m.phone, "body": m.body}
+    return Response(status_code=204)
 
 
 class Result(BaseModel):
@@ -338,6 +353,24 @@ def sms_cancel(mid: int, user=Depends(auth.get_current_user), db: Session = Depe
     m.status, m.error = "failed", "Cancelled by " + (user.username or "staff")
     db.commit()
     return {"id": m.id, "status": m.status}
+
+
+@router.post("/sms/retry-failed")
+def sms_retry_failed(user=Depends(auth.get_current_user), db: Session = Depends(get_db)):
+    """Send again every message that failed in the last 24 hours (not ones staff cancelled)."""
+    q = db.query(SmsMessage).filter(
+        SmsMessage.status == "failed",
+        SmsMessage.created_at >= datetime.utcnow() - timedelta(hours=24),
+        or_(SmsMessage.error.is_(None), ~SmsMessage.error.like("Cancelled%")),
+    )
+    if not _is_city(user):
+        q = q.filter(SmsMessage.barangay_id == user.barangay_id)
+    n = 0
+    for m in q.all():
+        m.status, m.attempts, m.error, m.sent_at = "queued", 0, None, None
+        n += 1
+    db.commit()
+    return {"queued": n}
 
 
 @router.post("/sms/cancel-waiting")

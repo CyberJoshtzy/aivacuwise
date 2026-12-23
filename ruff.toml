@@ -6,7 +6,6 @@ extend-exclude = [
     "venv",
     "static",
     "alembic/versions",
-    "scripts/archive",
 ]
 
 [lint]
