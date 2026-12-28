@@ -500,7 +500,16 @@
   // The official can still change any field or start a new family instead.
   let autoFilled = { addr: '', brgy: '' }, sameFam = null;
   const famAddr = (h) => { const m = (h.members || []).find((x) => x.is_head_of_family && x.address) || (h.members || []).find((x) => x.address); return m || null; };
-  const hasSurname = (h, last) => (h.members || []).some((m) => String(m.full_name || '').toLowerCase().split(/\s+/).includes(last));
+  // Last name = the end of the full name (after first and middle names), ignoring Jr., Sr., II, III, IV.
+  const SUFFIX = /^(jr|sr|ii|iii|iv|v)\.?$/;
+  const words = (t) => String(t || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const hasSurname = (h, last) => {
+    const want = words(last);
+    return (h.members || []).some((m) => {
+      const w = words(m.full_name); while (w.length && SUFFIX.test(w[w.length - 1])) w.pop();
+      return w.length > want.length && want.every((x, i) => w[w.length - want.length + i] === x);
+    });
+  };
   function useFamily(h) {
     sameFam = h;
     const m = famAddr(h);
@@ -509,22 +518,24 @@
       if (m.home_barangay && (!$('homeBrgy').value.trim() || $('homeBrgy').value === autoFilled.brgy || $('homeBrgy').value === bName(me.barangay_id))) { $('homeBrgy').value = m.home_barangay; autoFilled.brgy = m.home_barangay; }
     }
     $('hhMode').value = 'join'; showFamilyMode(); pickFamily(h.id);
+    const others = (sameHits || []).filter((x) => x !== h).slice(0, 5);
     $('sameName').hidden = false;
-    $('sameName').innerHTML = 'Added to the <strong>' + BL.esc(h.head_name || 'Family #' + h.id) + '</strong> family. ' + (m ? 'Address filled in from this family. ' : '') + '<button type="button" class="btn btn-ghost btn-sm" id="sameNo">Not the same family</button>';
+    $('sameName').innerHTML = 'Same last name found: added to the <strong>' + BL.esc(h.head_name || 'Family #' + h.id) + '</strong> family. ' + (m ? 'Address filled in from this family. ' : '') + '<button type="button" class="btn btn-ghost btn-sm" id="sameNo">Not the same family</button>' +
+      (others.length ? '<br>Other families with this last name: ' + others.map((x) => { const a = famAddr(x); return '<button type="button" class="btn btn-ghost btn-sm" style="margin:4px 6px 0 0" data-same="' + x.id + '">' + BL.esc(x.head_name || 'Family #' + x.id) + (a && a.address ? ', ' + BL.esc(a.address) : '') + '</button>'; }).join('') : '');
     syncForm();
   }
+  let sameHits = [], refused = '', surnameTimer = null;
   function checkSurname() {
     const last = $('last').value.trim().toLowerCase();
-    const hits = last.length >= 2 ? households.filter((h) => hasSurname(h, last)) : [];
-    if (sameFam && !hits.includes(sameFam)) undoFamily(false);
-    if (!hits.length) { if (!sameFam) $('sameName').hidden = true; return; }
-    if (sameFam) return;
-    if (hits.length === 1) { useFamily(hits[0]); return; }
-    $('sameName').hidden = false;
-    $('sameName').innerHTML = hits.length + ' families with this last name. Choose one to fill in the address, or ignore this to start a new family:<br>' +
-      hits.slice(0, 6).map((h) => { const m = famAddr(h); return '<button type="button" class="btn btn-ghost btn-sm" style="margin:4px 6px 0 0" data-same="' + h.id + '">' + BL.esc(h.head_name || 'Family #' + h.id) + (m && m.address ? ', ' + BL.esc(m.address) : '') + '</button>'; }).join('');
+    // Newest family first, so the most recently registered family with this name is used.
+    sameHits = last.length >= 2 ? households.filter((h) => hasSurname(h, last)).sort((a, b) => b.id - a.id) : [];
+    if (sameFam && !sameHits.includes(sameFam)) undoFamily(false);
+    if (!sameHits.length) { if (!sameFam) $('sameName').hidden = true; return; }
+    if (sameFam || refused === last) return;   // already filled in, or the official said "Not the same family"
+    useFamily(sameHits[0]);
   }
   function undoFamily(keepNote) {
+    if (keepNote) refused = $('last').value.trim().toLowerCase();
     if ($('addr').value === autoFilled.addr) $('addr').value = '';
     if (autoFilled.brgy && $('homeBrgy').value === autoFilled.brgy) $('homeBrgy').value = city ? '' : bName(me.barangay_id);
     autoFilled = { addr: '', brgy: '' }; sameFam = null;
@@ -533,12 +544,13 @@
     if (keepNote) $('sameName').textContent = 'A new family will be started for this person.';
     syncForm();
   }
-  $('last').addEventListener('change', checkSurname);
+  // Checks while typing (after a short pause), so the address fills in automatically.
+  $('last').addEventListener('input', () => { clearTimeout(surnameTimer); surnameTimer = setTimeout(checkSurname, 500); });
   $('last').addEventListener('blur', checkSurname);
   $('sameName').addEventListener('click', (e) => {
     if (e.target.closest('#sameNo')) { undoFamily(true); return; }
     const b = e.target.closest('[data-same]');
-    if (b) { const h = households.find((x) => String(x.id) === b.dataset.same); if (h) useFamily(h); }
+    if (b) { const h = households.find((x) => String(x.id) === b.dataset.same); if (h) { sameFam = null; useFamily(h); } }
   });
   $('famSearch').addEventListener('input', searchFamilies);
   $('famSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = $('famResults').querySelector('[data-fam]'); if (b) pickFamily(b.dataset.fam); } });
