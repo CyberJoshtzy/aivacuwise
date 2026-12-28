@@ -20,16 +20,20 @@ EVACUATION_CENTER_ID = 1
 CAMERA_INDEX = "usb"
 
 # Face match strictness: lower is stricter. 0.6 (the library default) let a different
-# person match an enrolled face, so 0.5 is used. Tune it with the numbers shown on the preview.
-MATCH_TOLERANCE = 0.5
+# person match an enrolled face. 0.42 rejected a look-alike stranger (matched at 0.46 with 0.5).
+MATCH_TOLERANCE = 0.42
 
 # The best match must be this much closer than the next-closest registered person,
 # so two similar-looking people are not mixed up.
 MATCH_MARGIN = 0.06
 
 # How many frames in a row must agree on the same person before they are checked in.
-# One frame alone can be fooled by blur or a side angle; 2 adds only a fraction of a second.
-CONFIRM_FRAMES = 2
+# One frame alone can be fooled by blur or a side angle; 3 adds only a fraction of a second.
+CONFIRM_FRAMES = 3
+
+# A face must match at least this many of the person's saved photos (average, left,
+# front, right) before the name is shown. Stops look-alike strangers.
+SIGNATURE_AGREE = 2
 
 # Dim light: when the picture's average brightness (0 to 255) is below this, it is evened out
 # (CLAHE) before faces are matched. 0 turns this off.
