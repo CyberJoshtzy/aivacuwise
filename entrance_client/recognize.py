@@ -367,9 +367,12 @@ def main():
     last_action = {}  # evacuee id -> time of last check-in/transfer
     streak = {}  # evacuee id -> (checked frames in a row matched to them, number of the last such frame)
     frame_no = 0  # counts the frames the face check has finished
-    tolerance = getattr(config, "MATCH_TOLERANCE", 0.5)
+    tolerance = getattr(config, "MATCH_TOLERANCE", 0.42)
     margin = getattr(config, "MATCH_MARGIN", 0.06)
-    confirm = max(1, int(getattr(config, "CONFIRM_FRAMES", 2)))
+    confirm = max(1, int(getattr(config, "CONFIRM_FRAMES", 3)))
+    # A real resident matches several of their own saved photos (average, left, front, right);
+    # a stranger who only resembles them usually matches one at most.
+    agree = max(1, int(getattr(config, "SIGNATURE_AGREE", 2)))
     scale = config.FRAME_SCALE
     last_beat = 0.0  # last "camera is running" report to the server
     # Speed measurement (thesis Chapter 4): when did THIS person's face first appear?
@@ -500,7 +503,10 @@ def main():
                     others = [dist[k] for k in order[1:] if ids[k] != ids[i]]
                     clear = not others or others[0] - dist[i] >= margin
                     taken = dist[i] <= tolerance and best_face.get(ids[i], (k_face,))[0] != k_face
-                    if dist[i] <= tolerance and clear and not taken:
+                    own = [dist[k] for k in range(len(ids)) if ids[k] == ids[i]]
+                    votes = sum(1 for d in own if d <= tolerance)
+                    weak = dist[i] <= tolerance and votes < min(agree, len(own))
+                    if dist[i] <= tolerance and clear and not taken and not weak:
                         eid, name = ids[i], names[i]
                         # Count CHECKED frames, not seconds: with many faces in view one check can
                         # take over a second, and a time limit would keep resetting the count, leaving
@@ -515,6 +521,9 @@ def main():
                             j = next((k for k in order[1:] if ids[k] != ids[i]), None)
                             if dist[i] > tolerance:
                                 why = "closest is %s at %.3f, above MATCH_TOLERANCE %.2f" % (names[i], dist[i], tolerance)
+                            elif weak:
+                                why = "only %d of %s's %d saved photos match (need %d)" % (
+                                    votes, names[i], len(own), min(agree, len(own)))
                             elif taken:
                                 why = "looks like %s at %.3f, but another face in view matches %s better (%.3f)" % (
                                     names[i], dist[i], names[i], best_face[ids[i]][1])
