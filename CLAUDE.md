@@ -255,7 +255,7 @@ Figma was considered but the user's account is on the free Starter plan, whose M
 ### Email login (backend)
 - `ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR;` plus `CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email);` run via `docker exec bilislikas_postgres psql ...`.
 - `patch_email_login.py` (in the repo): adds `email` to the `User` model and to user schemas (`email: Optional[str] = None`), and changes the login query to `or_(models.User.username == X, models.User.email == X.strip().lower())`, so **email or username both work** (the Pi's `config.py` and the kiosk still use `brgytest`). User creation saves an email if given.
-- `set_emails.py`: `cityadmin` -> `cityadmin@bilislikas.local`, `brgytest` -> `brgytest@bilislikas.local`. Passwords unchanged.
+- `set_emails.py`: `cityadmin` -> `cityadmin@bilislikas.local`, `brgytest` -> `brgytest@bilislikas.local`. Passwords unchanged. Changed again on 2026-12-28 by `set_aivacuwise_emails.py` to `cityadmin@aivacuwise.local` and `brgytest@aivacuwise.local`.
 
 ### Edit and Delete endpoints (backend)
 `patch_edit_delete.py` (in the repo) appended a marked block to the end of `main.py` (`# ---- AiVacuwise: edit and delete endpoints (batch 2) ----`). It finds models by table name at runtime via a helper `_bl_model(table)` (which builds the dunder attribute name programmatically, per Known Quirk 1). Endpoints, all requiring login; barangay officials may only touch their own barangay's records, city_admin may touch any:
