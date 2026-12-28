@@ -475,11 +475,23 @@ def main():
             firsts = follow_faces(locs, t_cap)
             marks = []
 
-            for (top, right, bottom, left), enc, face_since in zip(locs, encs, firsts):  # noqa: B905
+            # One person can only stand in one place. If two faces in the same frame both match
+            # the same resident (for example a relative who looks alike, or a small face far
+            # behind), only the closer match keeps the name; the other face is not matched.
+            dists, best_face = [], {}
+            if vecs:
+                for k_face, enc in enumerate(encs):
+                    d = face_recognition.face_distance(vecs, enc)
+                    dists.append(d)
+                    j = int(np.argmin(d))
+                    if d[j] <= tolerance and (ids[j] not in best_face or d[j] < best_face[ids[j]][1]):
+                        best_face[ids[j]] = (k_face, float(d[j]))
+
+            for k_face, ((top, right, bottom, left), face_since) in enumerate(zip(locs, firsts)):  # noqa: B905
                 label, color = "Not registered", (0, 0, 220)
                 shown = label
                 if vecs:
-                    dist = face_recognition.face_distance(vecs, enc)
+                    dist = dists[k_face]
                     order = np.argsort(dist)
                     i = int(order[0])
                     # Clear winner: the best match must also beat the next-closest OTHER person
@@ -487,7 +499,8 @@ def main():
                     # have several signatures, one per photo; those do not count against them.)
                     others = [dist[k] for k in order[1:] if ids[k] != ids[i]]
                     clear = not others or others[0] - dist[i] >= margin
-                    if dist[i] <= tolerance and clear:
+                    taken = dist[i] <= tolerance and best_face.get(ids[i], (k_face,))[0] != k_face
+                    if dist[i] <= tolerance and clear and not taken:
                         eid, name = ids[i], names[i]
                         # Count CHECKED frames, not seconds: with many faces in view one check can
                         # take over a second, and a time limit would keep resetting the count, leaving
@@ -502,6 +515,9 @@ def main():
                             j = next((k for k in order[1:] if ids[k] != ids[i]), None)
                             if dist[i] > tolerance:
                                 why = "closest is %s at %.3f, above MATCH_TOLERANCE %.2f" % (names[i], dist[i], tolerance)
+                            elif taken:
+                                why = "looks like %s at %.3f, but another face in view matches %s better (%.3f)" % (
+                                    names[i], dist[i], names[i], best_face[ids[i]][1])
                             else:
                                 why = "%s at %.3f and %s at %.3f are too close to tell apart (MATCH_MARGIN %.2f)" % (
                                     names[i], dist[i], names[j], dist[j], margin)
