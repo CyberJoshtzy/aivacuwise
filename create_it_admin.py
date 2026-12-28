@@ -12,7 +12,8 @@ import auth
 import models
 from database import SessionLocal
 
-EMAIL = "itadmin@bilislikas.local"
+EMAIL = "itadmin@aivacuwise.local"
+OLD_EMAIL = "itadmin@bilislikas.local"  # renamed in place if it still exists
 
 alphabet = string.ascii_letters + string.digits
 password = "IT-" + "".join(secrets.choice(alphabet) for _ in range(10)) + str(secrets.randbelow(10))
@@ -23,6 +24,17 @@ u = (
     .filter((models.User.email == EMAIL) | (models.User.username == EMAIL))
     .first()
 )
+if u is None:
+    # Keep the existing IT Administrator account (and its history) and just rename it.
+    u = (
+        db.query(models.User)
+        .filter((models.User.email == OLD_EMAIL) | (models.User.username == OLD_EMAIL))
+        .first()
+    )
+    if u is not None:
+        u.email = EMAIL
+        if u.username == OLD_EMAIL:
+            u.username = EMAIL
 if u is None:
     u = models.User(username=EMAIL, email=EMAIL, role="city_admin")
     db.add(u)

@@ -70,7 +70,7 @@ def _role(u):
 
 import os as _os
 
-IT_ADMIN_EMAIL = (_os.environ.get("IT_ADMIN_EMAIL") or "itadmin@bilislikas.local").strip().lower()
+IT_ADMIN_EMAIL = (_os.environ.get("IT_ADMIN_EMAIL") or "itadmin@aivacuwise.local").strip().lower()
 
 
 def is_it_admin(u):
