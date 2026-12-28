@@ -103,6 +103,8 @@ def list_families(
                             _age(m.birthdate) is not None and _age(m.birthdate) < INFANT_YEARS
                         ),
                         "is_head_of_family": bool(m.is_head_of_family),
+                        "address": m.address,
+                        "home_barangay": getattr(m, "home_barangay", None),
                     }
                     for m in members
                 ],

@@ -126,7 +126,7 @@
           <div class="form-grid">
             <div class="field-group span2"><label for="first">First name *</label><input id="first" class="input req"></div>
             <div class="field-group span2"><div style="display:flex;justify-content:space-between;align-items:center"><label for="middle">Middle name *</label><label style="display:flex;gap:6px;align-items:center;font-size:15px;cursor:pointer"><input type="checkbox" id="noMiddle" style="width:16px;height:16px;accent-color:var(--navy)">No middle name</label></div><input id="middle" class="input"></div>
-            <div class="field-group span2"><label for="last">Last name *</label><input id="last" class="input req"></div>
+            <div class="field-group span2"><label for="last">Last name *</label><input id="last" class="input req" autocomplete="off"><div id="sameName" class="notice" hidden style="margin-top:6px;font-size:15px"></div></div>
             <div class="field-group"><label for="suffix">Suffix *</label><select id="suffix" class="input req"><option value="">Select</option><option>None</option><option>Jr.</option><option>Sr.</option><option>II</option><option>III</option><option>IV</option></select></div>
             <div class="field-group"><label for="sex">Sex *</label><select id="sex" class="input req"><option value="">Select</option><option>Male</option><option>Female</option></select></div>
             <div class="field-group span2"><label id="bdayLbl">Birthday *</label><div style="display:grid;grid-template-columns:1.4fr 0.8fr 1fr;gap:8px" role="group" aria-labelledby="bdayLbl"><select id="bMonth" class="input" aria-label="Birth month"><option value="">Month</option></select><select id="bDay" class="input" aria-label="Birth day"><option value="">Day</option></select><select id="bYear" class="input" aria-label="Birth year"><option value="">Year</option></select></div></div>
@@ -143,7 +143,7 @@
             <div class="field-group span2" id="sizeBox"><label for="famSize">Number of family members *</label><select id="famSize" class="input"></select></div>
             <div class="field-group span2" id="hhPick" hidden><label for="famSearch">Existing family *</label><input type="hidden" id="hhSel" value=""><div id="famPicked" class="fam-picked" hidden></div><input id="famSearch" class="input" placeholder="Type the family name or a member's name" autocomplete="off"><div id="famResults" class="fam-results" role="listbox" aria-label="Matching families"></div><div id="famInfo" style="font-size:15px;color:var(--muted)"></div></div>
             <div class="field-group span2" id="guardBox" hidden><label for="guardian">Parent or guardian *</label><select id="guardian" class="input"></select><div style="font-size:15px;color:var(--muted)">The infant is checked in together with this person.</div></div>
-            <div class="field-group span2"><label for="phone">Mobile number (if any)</label><input id="phone" type="tel" inputmode="tel" class="input" placeholder="09XX XXX XXXX" aria-describedby="phoneHint"><div id="phoneHint" style="font-size:14px;color:var(--muted);margin-top:4px">Used to text this resident when an evacuation starts and which evacuation center is open. No mobile? Leave blank; the family head's number is used.</div></div>
+            <div class="field-group span2"><label for="phone">Mobile number (if any)</label><input id="phone" type="tel" inputmode="tel" class="input" placeholder="09XX XXX XXXX"></div>
           </div>
         </fieldset>
         <fieldset class="form-card"><legend>Special needs (for evacuation priority)</legend>
@@ -174,7 +174,6 @@
             <div class="field-group span2"><label for="hasTracker">Was this evacuee given a GPS tracker? *</label><select id="hasTracker" class="input"><option value="">Select</option><option value="no">No</option><option value="yes">Yes, a tracker was given</option></select></div>
             <div class="field-group span2" id="trackerBox" hidden><label for="tracker">Tracker ID *</label><input id="tracker" class="input" placeholder="e.g., IMEI printed on the AST-400" autocomplete="off"></div>
           </div>
-          <p class="notice" style="margin:0">Give trackers first to seniors, PWD, pregnant women, and young children, so their last known location can be found if they go missing.</p>
         </fieldset>
       </form>
       <div class="side">
@@ -495,6 +494,64 @@
   }
   $('famResults').addEventListener('click', (e) => { const b = e.target.closest('[data-fam]'); if (b) pickFamily(b.dataset.fam); });
   $('famPicked').addEventListener('click', (e) => { if (e.target.closest('#famChange')) { pickFamily(null); $('famSearch').focus(); } });
+  // ---------- Same last name: fill in the address from that family ----------
+  // When the last name matches a family already registered in this barangay, the house no.
+  // and street and the barangay are filled in from that family, and the person is added to it.
+  // The official can still change any field or start a new family instead.
+  let autoFilled = { addr: '', brgy: '' }, sameFam = null;
+  const famAddr = (h) => { const m = (h.members || []).find((x) => x.is_head_of_family && x.address) || (h.members || []).find((x) => x.address); return m || null; };
+  // Last name = the end of the full name (after first and middle names), ignoring Jr., Sr., II, III, IV.
+  const SUFFIX = /^(jr|sr|ii|iii|iv|v)\.?$/;
+  const words = (t) => String(t || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const hasSurname = (h, last) => {
+    const want = words(last);
+    return (h.members || []).some((m) => {
+      const w = words(m.full_name); while (w.length && SUFFIX.test(w[w.length - 1])) w.pop();
+      return w.length > want.length && want.every((x, i) => w[w.length - want.length + i] === x);
+    });
+  };
+  function useFamily(h) {
+    sameFam = h;
+    const m = famAddr(h);
+    if (m) {
+      if (!$('addr').value.trim() || $('addr').value === autoFilled.addr) { $('addr').value = m.address || ''; autoFilled.addr = $('addr').value; }
+      if (m.home_barangay && (!$('homeBrgy').value.trim() || $('homeBrgy').value === autoFilled.brgy || $('homeBrgy').value === bName(me.barangay_id))) { $('homeBrgy').value = m.home_barangay; autoFilled.brgy = m.home_barangay; }
+    }
+    $('hhMode').value = 'join'; showFamilyMode(); pickFamily(h.id);
+    const others = (sameHits || []).filter((x) => x !== h).slice(0, 5);
+    $('sameName').hidden = false;
+    $('sameName').innerHTML = 'Same last name found: added to the <strong>' + BL.esc(h.head_name || 'Family #' + h.id) + '</strong> family. ' + (m ? 'Address filled in from this family. ' : '') + '<button type="button" class="btn btn-ghost btn-sm" id="sameNo">Not the same family</button>' +
+      (others.length ? '<br>Other families with this last name: ' + others.map((x) => { const a = famAddr(x); return '<button type="button" class="btn btn-ghost btn-sm" style="margin:4px 6px 0 0" data-same="' + x.id + '">' + BL.esc(x.head_name || 'Family #' + x.id) + (a && a.address ? ', ' + BL.esc(a.address) : '') + '</button>'; }).join('') : '');
+    syncForm();
+  }
+  let sameHits = [], refused = '', surnameTimer = null;
+  function checkSurname() {
+    const last = $('last').value.trim().toLowerCase();
+    // Newest family first, so the most recently registered family with this name is used.
+    sameHits = last.length >= 2 ? households.filter((h) => hasSurname(h, last)).sort((a, b) => b.id - a.id) : [];
+    if (sameFam && !sameHits.includes(sameFam)) undoFamily(false);
+    if (!sameHits.length) { if (!sameFam) $('sameName').hidden = true; return; }
+    if (sameFam || refused === last) return;   // already filled in, or the official said "Not the same family"
+    useFamily(sameHits[0]);
+  }
+  function undoFamily(keepNote) {
+    if (keepNote) refused = $('last').value.trim().toLowerCase();
+    if ($('addr').value === autoFilled.addr) $('addr').value = '';
+    if (autoFilled.brgy && $('homeBrgy').value === autoFilled.brgy) $('homeBrgy').value = city ? '' : bName(me.barangay_id);
+    autoFilled = { addr: '', brgy: '' }; sameFam = null;
+    $('hhMode').value = 'new'; pickFamily(null); showFamilyMode();
+    $('sameName').hidden = !keepNote;
+    if (keepNote) $('sameName').textContent = 'A new family will be started for this person.';
+    syncForm();
+  }
+  // Checks while typing (after a short pause), so the address fills in automatically.
+  $('last').addEventListener('input', () => { clearTimeout(surnameTimer); surnameTimer = setTimeout(checkSurname, 500); });
+  $('last').addEventListener('blur', checkSurname);
+  $('sameName').addEventListener('click', (e) => {
+    if (e.target.closest('#sameNo')) { undoFamily(true); return; }
+    const b = e.target.closest('[data-same]');
+    if (b) { const h = households.find((x) => String(x.id) === b.dataset.same); if (h) { sameFam = null; useFamily(h); } }
+  });
   $('famSearch').addEventListener('input', searchFamilies);
   $('famSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = $('famResults').querySelector('[data-fam]'); if (b) pickFamily(b.dataset.fam); } });
   function fillGuardians() {
