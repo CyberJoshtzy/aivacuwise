@@ -138,7 +138,7 @@
           <div class="form-grid">
             <div class="field-group span2"><label for="addr">House no. and street *</label><input id="addr" class="input req"></div>
             <div class="field-group span2"><label for="homeBrgy">Barangay *</label><input id="homeBrgy" class="input req" placeholder="e.g., Barangay 194"></div>
-            <div class="field-group span2"><label for="hhMode">Family *</label><select id="hhMode" class="input"><option value="new">Start a new family (this person is the head of the family)</option><option value="join">Add to an existing family</option></select></div>
+            <div class="field-group span2"><label for="hhMode">Family *</label><select id="hhMode" class="input"><option value="new">First member of this family to be registered</option><option value="join">Family already registered (add this person to it)</option></select></div>
             <div class="field-group span2" id="headBox"><label for="isHead">Is this person the head of the family? *</label><select id="isHead" class="input"><option value="">Select</option><option value="yes">Yes, head of the family</option><option value="no">No, a family member</option></select></div>
             <div class="field-group span2" id="sizeBox"><label for="famSize">Number of family members *</label><select id="famSize" class="input"></select></div>
             <div class="field-group span2" id="hhPick" hidden><label for="famSearch">Existing family *</label><input type="hidden" id="hhSel" value=""><div id="famPicked" class="fam-picked" hidden></div><input id="famSearch" class="input" placeholder="Type the family name or a member's name" autocomplete="off"><div id="famResults" class="fam-results" role="listbox" aria-label="Matching families"></div><div id="famInfo" style="font-size:15px;color:var(--muted)"></div></div>
@@ -479,7 +479,7 @@
   const famLabel = (h) => BL.esc(h.head_name || 'Family #' + h.id) + ' family' + (h.member_count ? ' (' + h.registered + ' of ' + h.member_count + ' members)' : ' (' + h.registered + ' member' + (h.registered === 1 ? ')' : 's)'));
   function searchFamilies() {
     const q = $('famSearch').value.trim().toLowerCase();
-    if (!q) { $('famResults').innerHTML = households.length ? '<div style="font-size:15px;color:var(--muted)">Type at least one letter to search ' + households.length + ' families.</div>' : '<div style="font-size:15px;color:var(--muted)">No families registered yet. Start a new family instead.</div>'; return; }
+    if (!q) { $('famResults').innerHTML = households.length ? '<div style="font-size:15px;color:var(--muted)">Type at least one letter to search ' + households.length + ' families.</div>' : '<div style="font-size:15px;color:var(--muted)">No families registered yet. Choose "First member of this family to be registered" instead.</div>'; return; }
     const hits = households.filter((h) => (h.members || []).some((m) => String(m.full_name).toLowerCase().includes(q))).slice(0, 8);
     $('famResults').innerHTML = hits.length ? hits.map((h) => '<button type="button" role="option" data-fam="' + h.id + '"><strong>' + famLabel(h) + '</strong><br><span style="font-size:15px;color:var(--muted)">' + BL.esc((h.members || []).map((m) => m.full_name).join(', ')) + '</span></button>').join('') : '<div style="font-size:15px;color:var(--muted)">No family matches "' + BL.esc(q) + '".</div>';
   }
@@ -497,7 +497,7 @@
   // ---------- Same last name: fill in the address from that family ----------
   // When the last name matches a family already registered in this barangay, the house no.
   // and street and the barangay are filled in from that family, and the person is added to it.
-  // The official can still change any field or start a new family instead.
+  // The official can still change any field or register the person as the first member of a family.
   let autoFilled = { addr: '', brgy: '' }, sameFam = null;
   const famAddr = (h) => { const m = (h.members || []).find((x) => x.is_head_of_family && x.address) || (h.members || []).find((x) => x.address); return m || null; };
   // Last name = the end of the full name (after first and middle names), ignoring Jr., Sr., II, III, IV.
@@ -541,7 +541,7 @@
     autoFilled = { addr: '', brgy: '' }; sameFam = null;
     $('hhMode').value = 'new'; pickFamily(null); showFamilyMode();
     $('sameName').hidden = !keepNote;
-    if (keepNote) $('sameName').textContent = 'A new family will be started for this person.';
+    if (keepNote) $('sameName').textContent = 'This person will be registered as the first member of their family.';
     syncForm();
   }
   // Checks while typing (after a short pause), so the address fills in automatically.
