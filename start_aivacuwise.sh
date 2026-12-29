@@ -11,6 +11,17 @@
 
 cd "$(dirname "$0")" || exit 1
 
+# Arguments: "home" or "offline" (optional), and "--wait" (used by the desktop icons so the
+# window stays open until Enter is pressed).
+MODE_ARG=""; WAIT=no
+for a in "$@"; do
+  case "$a" in
+    --wait) WAIT=yes ;;
+    home|offline) MODE_ARG="$a" ;;
+  esac
+done
+set -- $MODE_ARG
+
 PI_IP="${PI_IP:-192.168.100.41}"
 PI_USER="${PI_USER:-ai-vacuwise}"
 HOTSPOT="${HOTSPOT_CON:-AiVacuwise-Offline}"
@@ -134,3 +145,4 @@ ok "Live Evacuation and TV Mode opened in the browser"
 echo
 echo "Other devices on the same Wi-Fi: http://192.168.100.200:8000/static/app/index.html"
 echo
+if [ "$WAIT" = yes ]; then read -rp "Press Enter to close this window."; fi
