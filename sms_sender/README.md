@@ -19,7 +19,7 @@ The ESP32 needs its own power (USB-C). The 5V 2A supply powers only the A7670E.
 ## Setup
 1. Laptop `.env`: `SMS_ENABLED=1` and `SMS_DEVICE_KEY=<long random text>`, then `sudo systemctl restart aivacuwise`.
 2. Arduino IDE: board package "esp32 by Espressif", board "DOIT ESP32 DEVKIT V1".
-3. In `aivacuwise_sms_sender.ino` set `WIFI_SSID`, `WIFI_PASSWORD`, `SERVER_URL` and `SMS_KEY` (same as `SMS_DEVICE_KEY`). Do not commit your real password or key.
+3. In `aivacuwise_sms_sender.ino` set `WIFI_PASSWORD_1` (laptop hotspot `AiVacuwise-Offline`), `WIFI_SSID_2` and `WIFI_PASSWORD_2` (home or barangay Wi-Fi), `SERVER_URL` and `SMS_KEY` (same as `SMS_DEVICE_KEY`). The device tries the hotspot first, then the other Wi-Fi, and switches by itself if the laptop moves to the other network. Do not commit your real passwords or key.
 4. Upload, open the Serial Monitor at 115200 baud and wait for `READY: waiting for messages.`
 5. On the website open **SMS Alerts** and send a test message to your own number.
 
