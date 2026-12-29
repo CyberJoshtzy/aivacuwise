@@ -2066,3 +2066,8 @@ app.include_router(recognition_timing.router)
 
 # ---- AiVacuwise: indexes for the most frequent dashboard queries (safe to run every start) ----
 import db_indexes  # noqa: E402, F401
+
+# ---- AiVacuwise: one quick device check for start_aivacuwise.sh (laptop only) ----
+import device_health  # noqa: E402
+
+app.include_router(device_health.router)
