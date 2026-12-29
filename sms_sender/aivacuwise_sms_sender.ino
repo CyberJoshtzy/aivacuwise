@@ -11,7 +11,8 @@
     Red LED   -> GPIO26 through 220 ohm  (blinks 3 times and stays on when an SMS fails, or Wi-Fi/server/GSM has a problem)
 
   What it does
-    1. Connects to the barangay Wi-Fi.
+    1. Connects to Wi-Fi by itself: the laptop hotspot first (offline mode), then the
+       home or barangay Wi-Fi. If the connection drops, it tries both again.
     2. Every 3 seconds asks the laptop server for the next message:
          GET  /sms/device/next           (header X-SMS-Key)
     3. Sends it as a normal SMS through the SIM card.
@@ -24,15 +25,18 @@
     Anything you type in the Serial Monitor (for example AT+CSQ) is sent straight
     to the module, so you can test AT commands by hand.
 
-  Before uploading, change the four settings below.
+  Before uploading, change the settings below (both Wi-Fi passwords and the SMS key).
 */
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 
 // ---------------- settings (change these) ----------------
-const char* WIFI_SSID     = "Converge_2.4GHz_Xp96";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+// Tried in this order. The laptop is 192.168.100.200 on both, so SERVER_URL stays the same.
+const char* WIFI_SSID_1     = "AiVacuwise-Offline";          // laptop hotspot (offline mode)
+const char* WIFI_PASSWORD_1 = "YOUR_HOTSPOT_PASSWORD";
+const char* WIFI_SSID_2     = "Converge_2.4GHz_Xp96";        // home or barangay Wi-Fi
+const char* WIFI_PASSWORD_2 = "YOUR_WIFI_PASSWORD";
 const char* SERVER_URL    = "http://192.168.100.200:8000";   // laptop server, no slash at the end
 const char* SMS_KEY       = "SAME_AS_SMS_DEVICE_KEY_IN_.env";
 // ----------------------------------------------------------
@@ -46,6 +50,7 @@ const unsigned long POLL_MS = 3000;
 HardwareSerial modem(2);
 unsigned long lastPoll = 0;
 bool gsmReady = false;
+int serverMisses = 0;                               // polls in a row where the laptop did not answer
 
 // ---------- small helpers ----------
 void red(bool on) { digitalWrite(LED_RED, on ? HIGH : LOW); }
@@ -167,16 +172,26 @@ bool sendLongSms(const String& phone, const String& text, String& err) {
 }
 
 // ---------- Wi-Fi and server ----------
-bool wifiUp() {
-  if (WiFi.status() == WL_CONNECTED) return true;
-  Serial.printf("Connecting to Wi-Fi %s ...\n", WIFI_SSID);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
+bool tryWifi(const char* ssid, const char* pass) {
+  if (!ssid || !ssid[0]) return false;
+  Serial.printf("Connecting to Wi-Fi %s ...\n", ssid);
+  WiFi.disconnect();
+  delay(200);
+  WiFi.begin(ssid, pass);
+  for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);   // up to 10 s
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("Wi-Fi OK, ESP32 IP: "); Serial.println(WiFi.localIP());
+    Serial.printf("Wi-Fi OK (%s), ESP32 IP: ", ssid); Serial.println(WiFi.localIP());
     return true;
   }
-  Serial.println("!! Wi-Fi failed. Check the name and password (2.4 GHz only).");
+  Serial.printf("   %s not available.\n", ssid);
+  return false;
+}
+
+bool wifiUp() {
+  if (WiFi.status() == WL_CONNECTED) return true;
+  if (tryWifi(WIFI_SSID_1, WIFI_PASSWORD_1)) return true;   // laptop hotspot first
+  if (tryWifi(WIFI_SSID_2, WIFI_PASSWORD_2)) return true;   // then home or barangay Wi-Fi
+  Serial.println("!! Wi-Fi failed on both networks. Check the names and passwords (2.4 GHz only).");
   return false;
 }
 
@@ -221,6 +236,17 @@ bool poll() {                                       // true when a message was h
   http.begin(String(SERVER_URL) + "/sms/device/next");
   http.addHeader("X-SMS-Key", SMS_KEY);
   int code = http.GET();
+  if (code <= 0) {                                  // no answer at all: the laptop may be on the other network
+    http.end();
+    red(true);
+    if (++serverMisses >= 5) {                      // about 30 to 40 s: drop this Wi-Fi and try both again
+      Serial.println("!! Laptop server not reachable on this Wi-Fi. Trying the networks again.");
+      serverMisses = 0;
+      WiFi.disconnect();
+    }
+    return false;
+  }
+  serverMisses = 0;
   if (code == 204) {                                // nothing to send
     http.end();
     red(!gsmReady);
