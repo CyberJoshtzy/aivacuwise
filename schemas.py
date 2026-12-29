@@ -202,3 +202,6 @@ class EnrolledFaceOut(BaseModel):
     full_name: str
     embedding: list[float]  # the averaged signature (older entrance cameras use only this)
     embeddings: list[list[float]] = []  # averaged signature first, then one per photo
+    barangay_id: int | None = None  # barangay that pre-registered the resident
+    home_barangay: str | None = None
+    guest: bool = False  # True when ?center_id= is given and the resident is from another barangay

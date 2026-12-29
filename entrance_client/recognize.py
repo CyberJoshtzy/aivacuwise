@@ -65,6 +65,8 @@ def parse_faces(rows):
     for row in rows or []:
         eid = pick(row, "evacuee_id", "id")
         name = pick(row, "full_name", "name") or ("Evacuee #%s" % eid)
+        if row.get("guest") and row.get("home_barangay"):  # registered in another barangay
+            name = "%s (%s)" % (name, row["home_barangay"])
         vec = pick(row, "facial_embedding", "embedding", "encoding")
         if vec is None:
             vec = next((v for v in row.values() if isinstance(v, list) and len(v) == 128), None)
@@ -438,7 +440,9 @@ def main():
         while True:
             now = time.time()
             if now - last_load > config.ENROLLED_FACES_REFRESH_SECONDS:
-                r = api.call("GET", "/evacuees/enrolled_faces")
+                r = api.call(
+                    "GET", "/evacuees/enrolled_faces?center_id=%s" % config.EVACUATION_CENTER_ID
+                )
                 if r.status_code == 200:
                     ids, names, vecs = parse_faces(r.json())
                 s = api.call("GET", "/dashboard/summary")

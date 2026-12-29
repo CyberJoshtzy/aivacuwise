@@ -79,3 +79,34 @@ def test_old_single_signature_still_listed_as_one(client, staff_headers, evacuee
     faces = client.get("/evacuees/enrolled_faces", headers=staff_headers).json()
     mine = [f for f in faces if f["evacuee_id"] == evacuee["id"]][0]
     assert mine["embeddings"] == [[0.5] * 128]
+
+
+def test_enrolled_faces_marks_residents_from_another_barangay(
+    client, staff_headers, evacuee, center
+):
+    """A camera at a center of another barangay still gets the resident, marked as a guest."""
+    client.post(
+        "/evacuees/%d/facial_embedding" % evacuee["id"],
+        json={"embedding": [0.1] * 128},
+        headers=staff_headers,
+    )
+    other = client.post("/barangays", json={"name": "Barangay 194"}).json()  # signed in as admin
+    far = client.post(
+        "/evacuation_centers",
+        json={
+            "name": "Barrio Obrero ES",
+            "address": "Tondo",
+            "capacity": 50,
+            "barangay_id": other["id"],
+        },
+    ).json()
+    home = client.get(
+        "/evacuees/enrolled_faces?center_id=%d" % center["id"], headers=staff_headers
+    ).json()
+    away = client.get(
+        "/evacuees/enrolled_faces?center_id=%d" % far["id"], headers=staff_headers
+    ).json()
+    mine = [f for f in home if f["evacuee_id"] == evacuee["id"]][0]
+    there = [f for f in away if f["evacuee_id"] == evacuee["id"]][0]
+    assert mine["guest"] is False
+    assert there["guest"] is True and there["home_barangay"]

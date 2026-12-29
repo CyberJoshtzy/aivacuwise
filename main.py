@@ -659,8 +659,16 @@ def set_facial_embedding(
 
 
 @app.get("/evacuees/enrolled_faces", response_model=list[schemas.EnrolledFaceOut])
-def enrolled_faces(db: Session = Depends(get_db), current_user=Depends(auth.get_current_user)):
+def enrolled_faces(
+    center_id: int | None = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(auth.get_current_user),
+):
+    # Every barangay's residents are sent, so a resident who evacuates to another barangay's
+    # center is still recognized. With ?center_id= the camera also learns who is a guest there.
     evacuees = db.query(models.Evacuee).filter(models.Evacuee.facial_embedding.isnot(None)).all()
+    center = db.get(models.EvacuationCenter, center_id) if center_id else None
+    brgy_names = {b.id: b.name for b in db.query(models.Barangay).all()}
     result = []
     for e in evacuees:
         try:
@@ -676,6 +684,9 @@ def enrolled_faces(db: Session = Depends(get_db), current_user=Depends(auth.get_
                 "full_name": e.full_name,
                 "embedding": vectors[0],
                 "embeddings": vectors,
+                "barangay_id": e.registered_barangay_id,
+                "home_barangay": brgy_names.get(e.registered_barangay_id),
+                "guest": bool(center and e.registered_barangay_id != center.barangay_id),
             }
         )
     return result
@@ -1545,12 +1556,17 @@ def bl_display(
         e = db.query(Evacuee).filter(Evacuee.id == r.evacuee_id).first()
         if e is None:
             continue
+        guest_of = None
+        if e.registered_barangay_id != c.barangay_id:  # evacuated here from another barangay
+            gb = db.query(Barangay).filter(Barangay.id == e.registered_barangay_id).first()
+            guest_of = gb.name if gb else "another barangay"
         arrived.append(
             {
                 "id": e.id,
                 "name": _bl_short_name(e.full_name),
                 "time": _bl_iso(r.timestamp),
                 "has_photo": _bl_os.path.exists(_bl_photo_path(e.id)),
+                "from_barangay": guest_of,
             }
         )
         if len(arrived) >= 12:

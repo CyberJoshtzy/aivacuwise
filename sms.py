@@ -201,11 +201,15 @@ def _build(db, kind, oid, custom=None):
             )
             if head and normalize(head.contact_number):
                 to = head.contact_number
-        body = "AiVacuwise: Si {n} ay nakarating na sa {c}, {t}. Ligtas po siya.".format(
-            n=e.full_name,
-            c=center.name if center else "evacuation center",
-            t=_local(c.timestamp or datetime.utcnow()),
-        )
+        place = center.name if center else "evacuation center"
+        if (
+            center and center.barangay_id != e.registered_barangay_id
+        ):  # evacuated to another barangay
+            cb = db.get(models.Barangay, center.barangay_id)
+            if cb:
+                place += " (" + cb.name + ")"
+        when = _local(c.timestamp or datetime.utcnow())
+        body = f"AiVacuwise: Si {e.full_name} ay nakarating na sa {place}, {when}. Ligtas po siya."
         _queue(db, to, body, "checkin", e.registered_barangay_id)
 
 
