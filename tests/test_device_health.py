@@ -20,7 +20,7 @@ def test_health_devices_reports_heartbeats(client):
         "stream_port": None,
     }
     sms._last_seen["at"] = datetime.utcnow()
-    r = client.get("/health/devices")
+    r = client.get("/health/devices", headers={"Authorization": ""})  # no sign-in needed
     assert r.status_code == 200
     body = r.json()
     assert body["server"] is True
@@ -35,3 +35,8 @@ def test_health_devices_reports_heartbeats(client):
 def test_health_devices_refuses_other_computers(client, monkeypatch):
     monkeypatch.setattr(device_health, "LOCAL_HOSTS", {"127.0.0.1"})
     assert client.get("/health/devices").status_code == 403
+
+
+def test_health_devices_refuses_proxied_requests(client):
+    r = client.get("/health/devices", headers={"Authorization": "", "X-Forwarded-For": "1.2.3.4"})
+    assert r.status_code == 403
