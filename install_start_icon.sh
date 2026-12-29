@@ -20,9 +20,9 @@ make_icon() {  # file, name, argument
 Type=Application
 Name=$2
 Comment=Check and start the AiVacuwise server, cameras and SMS sender
-Exec=gnome-terminal --title="$2" -- "$DIR/start_aivacuwise.sh" $3 --wait
+Exec="$DIR/start_aivacuwise.sh" $3 --wait
 Icon=$DIR/static/logo.png
-Terminal=false
+Terminal=true
 Categories=Utility;
 EOF
   cp "$APPS/$1" "$DESK/$1"
