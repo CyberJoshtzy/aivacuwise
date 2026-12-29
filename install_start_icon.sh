@@ -20,7 +20,7 @@ make_icon() {  # file, name, argument
 Type=Application
 Name=$2
 Comment=Check and start the AiVacuwise server, cameras and SMS sender
-Exec=gnome-terminal --title="$2" -- bash -c '"$DIR/start_aivacuwise.sh" $3; echo; read -rp "Press Enter to close this window."'
+Exec=gnome-terminal --title="$2" -- "$DIR/start_aivacuwise.sh" $3 --wait
 Icon=$DIR/static/logo.png
 Terminal=false
 Categories=Utility;
@@ -28,6 +28,7 @@ EOF
   cp "$APPS/$1" "$DESK/$1"
   chmod +x "$DESK/$1"
   gio set "$DESK/$1" metadata::trusted true 2>/dev/null
+  desktop-file-validate "$APPS/$1" 2>/dev/null | grep -i error
 }
 
 make_icon aivacuwise-start.desktop "AiVacuwise Start" ""
