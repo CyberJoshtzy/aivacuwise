@@ -66,6 +66,7 @@ PUBLIC_EXACT = {
     "/dashboard",
     "/kiosk",
     "/health",
+    "/health/devices",  # start-up check; the endpoint itself answers only the laptop (127.0.0.1)
     "/favicon.ico",
     "/docs",
     "/openapi.json",

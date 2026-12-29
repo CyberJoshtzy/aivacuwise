@@ -26,7 +26,8 @@ LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 @router.get("/health/devices")
 def health_devices(request: Request):
     host = request.client.host if request.client else ""
-    if host not in LOCAL_HOSTS:
+    # A request that came through a proxy (for example the online website) is never local.
+    if host not in LOCAL_HOSTS or request.headers.get("x-forwarded-for"):
         raise HTTPException(status_code=403, detail="Only available on the laptop server.")
 
     db_ok, waiting, last_sync = False, None, None
