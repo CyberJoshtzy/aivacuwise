@@ -122,3 +122,14 @@ def test_portals_are_separate(client, db_session):
     assert r.status_code == 403 and "City Hall sign-in page" in r.json()["detail"]
     assert _login(client, "brgy@example.com", "barangay").status_code == 200
     assert _login(client, "hall@example.com", "city").status_code == 200
+
+
+def test_sign_up_pages_know_if_email_works(client, monkeypatch):
+    monkeypatch.delenv("SMTP_USER", raising=False)
+    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+    for url in ("/register/config", "/admin/register/config"):
+        d = client.get(url).json()
+        assert d["email_ready"] is False and d["local_url"].startswith("http://")
+    monkeypatch.setenv("SMTP_USER", "x@gmail.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "abcd")
+    assert client.get("/register/config").json()["email_ready"] is True

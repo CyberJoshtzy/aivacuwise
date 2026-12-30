@@ -144,10 +144,13 @@ def _require_it(user=Depends(auth.get_current_user)):
 
 @router.get("/admin/register/config")
 def admin_register_config():
+    import email_verify
+
     return {
         "positions": POSITIONS,
         "offices": OFFICES,
         "code_required": bool((os.environ.get("ADMIN_REGISTRATION_CODE") or "").strip()),
+        **email_verify.signup_info(),
     }
 
 

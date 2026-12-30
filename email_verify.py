@@ -12,6 +12,7 @@ The code table is local to each server and is never synced.
 """
 
 import hmac
+import os
 import re
 import secrets
 from datetime import datetime, timedelta
@@ -58,6 +59,21 @@ class VerifyIn(BaseModel):
 
 class ResendIn(BaseModel):
     email: str
+
+
+def email_ready():
+    """True when this server can send email (the laptop). Railway's plan blocks Gmail sending."""
+    return bool(
+        (os.getenv("SMTP_USER") or "").strip() and (os.getenv("SMTP_PASSWORD") or "").strip()
+    )
+
+
+def signup_info():
+    """What the sign-up pages need to know before the form is filled in."""
+    return {
+        "email_ready": email_ready(),
+        "local_url": (os.getenv("LOCAL_SERVER_URL") or "http://192.168.100.200:8000").rstrip("/"),
+    }
 
 
 def deliver(to_address, code):

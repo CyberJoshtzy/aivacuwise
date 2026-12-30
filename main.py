@@ -1623,7 +1623,13 @@ def _bl_required_code():
 
 @app.get("/register/config")
 def bl_register_config():
-    return {"code_required": bool(_bl_required_code()), "designations": BL_DESIGNATIONS}
+    import email_verify
+
+    return {
+        "code_required": bool(_bl_required_code()),
+        "designations": BL_DESIGNATIONS,
+        **email_verify.signup_info(),
+    }
 
 
 @app.post("/register", status_code=201)
