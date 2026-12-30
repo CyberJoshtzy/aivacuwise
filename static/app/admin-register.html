@@ -90,7 +90,7 @@ select.input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
     </div>
   </form>
 </div>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -144,7 +144,7 @@ select.input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
         position: v('position'), office: v('office'), employee_id: v('emp'), password: pw }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(Array.isArray(d.detail) ? d.detail.map((x) => x.msg).join(', ') : (d.detail || 'Something went wrong.'));
-      location.href = 'admin-signin.html?email=' + encodeURIComponent(d.email);
+      location.href = 'verify-email.html?portal=city&email=' + encodeURIComponent(d.email) + '&to=' + encodeURIComponent(d.sent_to || d.email);
     } catch (ex) { fail(ex.message); } finally { btn.disabled = false; btn.textContent = 'Submit Request'; }
   });
 

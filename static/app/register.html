@@ -128,7 +128,7 @@ body { background: #F4F6FA; }
     <a class="btn btn-primary btn-lg" id="toSignin" href="signin.html">Back to Sign In</a>
   </section>
 </div>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -222,6 +222,8 @@ body { background: #F4F6FA; }
       const r = await fetch('/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(Array.isArray(d.detail) ? d.detail.map((x) => x.msg).join(', ') : (d.detail || 'Registration failed (' + r.status + ').'));
+      location.href = 'verify-email.html?portal=barangay&email=' + encodeURIComponent(d.email) + '&to=' + encodeURIComponent(d.sent_to || d.email);
+      return;
       $('doneTitle').textContent = 'Request submitted for ' + d.barangay;
       $('doneText').textContent = 'The City Hall IT Administrator will check your details and barangay employee ID before activating your account' + (d.centers_added ? ' and the ' + d.centers_added + (d.centers_added === 1 ? ' evacuation center' : ' evacuation centers') + ' you added' : '') + '. You can sign in with ' + d.email + ' once your request is approved.';
       $('toSignin').href = 'signin.html?email=' + encodeURIComponent(d.email);

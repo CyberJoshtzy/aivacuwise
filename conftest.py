@@ -288,12 +288,39 @@ def approve(client, db_session):
     POST /admin/users/{id}/approve endpoint.
     """
 
+    import email_verify
+
     def _approve(email):
         email = email.strip().lower()
         user = db_session.query(models.User).filter(models.User.email == email).first()
         assert user is not None, "no account for " + email
+        if user.account_status == "unverified":  # confirm the email first, as the person would
+            codes = {}
+            orig = email_verify.deliver
+            email_verify.deliver = lambda to, code: codes.__setitem__(to, code)
+            try:
+                db_session.query(email_verify.EmailVerifyCode).filter_by(user_id=user.id).update(
+                    {"created_at": email_verify.datetime(2000, 1, 1)}
+                )
+                db_session.commit()
+                assert client.post("/signup/resend", json={"email": email}).status_code == 200
+            finally:
+                email_verify.deliver = orig
+            r = client.post("/signup/verify", json={"email": email, "code": codes[email]})
+            assert r.status_code == 200, r.text
+            db_session.expire_all()
         resp = client.post(f"/admin/users/{user.id}/approve")
         assert resp.status_code == 200, resp.text
         return resp
 
     return _approve
+
+
+@pytest.fixture(autouse=True)
+def email_codes(monkeypatch):
+    """Sign-up confirmation codes are captured here instead of being emailed."""
+    import email_verify
+
+    box = {}
+    monkeypatch.setattr(email_verify, "deliver", lambda to, code: box.__setitem__(to, code))
+    return box

@@ -115,6 +115,10 @@ def _message(code):
 
 
 def send_email(to_address, code):
+    send_mail(to_address, "AiVacuwise password reset code", _message(code))
+
+
+def send_mail(to_address, subject, body):
     user = (os.getenv("SMTP_USER") or "").strip()
     pw = (os.getenv("SMTP_PASSWORD") or "").replace(" ", "").strip()
     if not user or not pw:
@@ -123,10 +127,10 @@ def send_email(to_address, code):
             detail="Email sending is not set up on this server yet. Contact your City Admin.",
         )
     msg = EmailMessage()
-    msg["Subject"] = "AiVacuwise password reset code"
+    msg["Subject"] = subject
     msg["From"] = "AiVacuwise <%s>" % user
     msg["To"] = to_address
-    msg.set_content(_message(code))
+    msg.set_content(body)
     host = os.getenv("SMTP_HOST") or "smtp.gmail.com"
     port = int(os.getenv("SMTP_PORT") or 465)
     try:

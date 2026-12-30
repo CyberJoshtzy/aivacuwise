@@ -63,6 +63,8 @@ PUBLIC_EXACT = {
     "/districts",
     "/admin/register",
     "/admin/register/config",
+    "/signup/verify",
+    "/signup/resend",
     "/dashboard",
     "/kiosk",
     "/health",
@@ -74,7 +76,15 @@ PUBLIC_EXACT = {
 }
 PUBLIC_PREFIX = ("/static/", "/password/", "/resident/", "/sms/device/", "/sync/", "/ws")
 DEVICE_PATHS = {("POST", "/checkin"), ("POST", "/gps_pings"), ("POST", "/trackers")}
-NOT_LOGGED = ("/faces/check", "/gps_pings", "/login", "/sms/device/", "/sync/", "/resident/login")
+NOT_LOGGED = (
+    "/faces/check",
+    "/gps_pings",
+    "/login",
+    "/sms/device/",
+    "/sync/",
+    "/resident/login",
+    "/signup/",
+)
 
 _meta = MetaData()
 activity = Table(

@@ -194,6 +194,12 @@ def admin_create_user(
     current_user: models.User = Depends(auth.require_role("city_admin")),
     db: Session = Depends(get_db),
 ):
+    import approvals
+
+    if not approvals.is_it_admin(current_user):
+        raise HTTPException(
+            status_code=403, detail="Only the City Hall IT Administrator can create accounts."
+        )
     hashed_password = auth.get_password_hash(user.password)
     db_user = models.User(
         email=(user.email.strip().lower() if getattr(user, "email", None) else None),
@@ -212,11 +218,14 @@ from fastapi import Request as _LLRequest
 
 import login_log
 
+BL_PORTAL_ROLE = {"barangay": "barangay_official", "city": "city_admin"}
+
 
 @app.post("/login", response_model=schemas.Token)
 def login(
     request: _LLRequest,
     form_data: OAuth2PasswordRequestForm = Depends(),
+    portal: str | None = None,
     db: Session = Depends(get_db),
 ):
     user = (
@@ -233,6 +242,22 @@ def login(
         login_log.record(db, request, user, form_data.username, "failed", "Wrong email or password")
         raise HTTPException(status_code=401, detail="Incorrect username or password")
     status = getattr(user, "account_status", None) or "active"
+    want = BL_PORTAL_ROLE.get((portal or "").strip().lower())
+    role = user.role.value if hasattr(user.role, "value") else user.role
+    if want and role != want:
+        login_log.record(db, request, user, form_data.username, "blocked", "Wrong portal")
+        raise HTTPException(
+            status_code=403,
+            detail="This is a City Hall account. Sign in on the City Hall sign-in page."
+            if role == "city_admin"
+            else "This is a barangay official account. Sign in on the Barangay sign-in page.",
+        )
+    if status == "unverified":
+        login_log.record(db, request, user, form_data.username, "blocked", "Email not confirmed")
+        raise HTTPException(
+            status_code=403,
+            detail="Confirm your email first. Enter the 6-digit code sent to your email.",
+        )
     if status == "pending":
         login_log.record(db, request, user, form_data.username, "blocked", "Waiting for approval")
         raise HTTPException(
@@ -1650,6 +1675,11 @@ async def bl_register(payload: BLRegister, db: _BLSession = _BLDepends(get_db)):
         or db.query(User).filter(_BL3func.lower(User.username) == email).first()
     )
     if taken:
+        if (taken.account_status or "") == "unverified":
+            raise _BLHTTPException(
+                status_code=409,
+                detail="This email is already signed up but not yet confirmed. Enter the code sent to it, or ask for a new code.",
+            )
         raise _BLHTTPException(
             status_code=409, detail="An account with this email already exists. Sign in instead."
         )
@@ -1683,7 +1713,7 @@ async def bl_register(payload: BLRegister, db: _BLSession = _BLDepends(get_db)):
         designation=designation,
         mobile_number=digits,
         employee_id=emp,
-        account_status="pending",
+        account_status="unverified",
     )
     db.add(u)
     new_center_ids = []
@@ -1716,6 +1746,10 @@ async def bl_register(payload: BLRegister, db: _BLSession = _BLDepends(get_db)):
     import approvals
 
     approvals.remember_signup(db, u.id, b.id, created, new_center_ids)
+    import email_verify
+    import password_reset as _bl_pr
+
+    email_verify.start(db, u)  # emails the 6-digit code; if it fails, nothing is saved
     db.commit()
     return {
         "id": u.id,
@@ -1724,7 +1758,8 @@ async def bl_register(payload: BLRegister, db: _BLSession = _BLDepends(get_db)):
         "barangay": b.name,
         "new_barangay": created,
         "centers_added": added,
-        "status": "pending",
+        "status": "unverified",
+        "sent_to": _bl_pr.mask_email(email),
     }
 
 
@@ -1964,6 +1999,10 @@ app.include_router(resident.router)
 import system_mode
 
 app.include_router(system_mode.router)
+
+import email_verify
+
+app.include_router(email_verify.router)
 
 
 # Live updates for every laptop: after any change (save, edit, delete, approve, relief record,

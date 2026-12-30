@@ -95,13 +95,19 @@ const BL = (() => {
     return data;
   }
 
-  async function login(identifier, password, remember) {
+  async function login(identifier, password, remember, portal) {
     const body = new URLSearchParams();
     body.set('username', identifier.trim());
     body.set('password', password);
-    const res = await fetch('/login', { method: 'POST', body });
+    const res = await fetch('/login' + (portal ? '?portal=' + encodeURIComponent(portal) : ''), { method: 'POST', body });
     if (!res.ok) {
       if (res.status === 401 || res.status === 400) throw new Error('Incorrect email or password.');
+      const d = await res.json().catch(() => ({}));
+      if (res.status === 403 && typeof d.detail === 'string') {
+        const e = new Error(d.detail);
+        e.needsCode = /confirm your email/i.test(d.detail);
+        throw e;
+      }
       throw new Error('Sign in failed (' + res.status + '). Check that the server is running.');
     }
     const data = await res.json();
