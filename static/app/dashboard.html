@@ -157,11 +157,13 @@
       data.details = null; if (det) { data.details = {}; det.forEach((x) => { data.details[x.id] = x.special_needs || []; }); }
       data.active = (act || []).find((i) => i.barangay_id === me.barangay_id) || null;
       data.past = (past || []).filter((i) => i.finished);
+      try { data.away = ((await BL.api('/cross/status')) || {}).away || []; } catch (e) { data.away = []; }
       $('loadError').hidden = true;
     } catch (e) { $('loadError').textContent = e.message; $('loadError').hidden = false; }
   }
   const brgy = () => ((data.summary && data.summary.barangays) || []).find((x) => x.id === me.barangay_id) || { centers: [] };
-  const presentSet = () => { const s = new Set(); (brgy().centers || []).forEach((c) => (c.evacuees || []).forEach((ev) => s.add(ev.id))); return s; };
+  // Accounted = inside one of our centers, or checked in at another barangay's center (cross-barangay).
+  const presentSet = () => { const s = new Set(); (brgy().centers || []).forEach((c) => (c.evacuees || []).forEach((ev) => s.add(ev.id))); (data.away || []).forEach((a) => s.add(a.evacuee_id)); return s; };
 
   // ---------- status strip and choice labels ----------
   function drawStatus() {
@@ -235,7 +237,7 @@
     miss.sort((x, y) => prio(x) - prio(y) || String(x.full_name).localeCompare(String(y.full_name)));
     $('vBody').innerHTML =
       '<div class="grid grid-4">' +
-      kpi('Evacuated', evac.length + ' <small>of ' + res.length + '</small>', pct + '% of registered residents are safe', 'tone-green', pct) +
+      kpi('Evacuated', evac.length + ' <small>of ' + res.length + '</small>', pct + '% of registered residents are safe' + ((data.away || []).length ? ' (' + data.away.length + ' at another barangay\'s center)' : ''), 'tone-green', pct) +
       kpi('Not yet accounted for', miss.length, 'Registered residents not yet checked in', 'tone-red') +
       kpi('People in your centers', occ + ' <small>of ' + cap + '</small>', cap ? Math.round(occ / cap * 100) + '% of capacity used' : 'No centers yet') +
       kpi('Active time', durTxt(a.active_seconds), 'Paused time is not counted') + '</div>' +
