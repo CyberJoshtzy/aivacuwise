@@ -1,4 +1,4 @@
-"""Sign-up security: email confirmation code, IT-Admin-only approval, and separate portals."""
+"""Sign-up security: IT-Admin-only approval and separate portals."""
 
 import auth
 import models
@@ -35,47 +35,18 @@ def _login(client, email, portal=None):
     return client.post(url, data={"username": email, "password": "Evacuate2026"})
 
 
-def test_sign_up_sends_code_and_waits_for_it(client, db_session, email_codes):
+def test_sign_up_waits_for_it_admin(client, db_session):
     r = client.post("/register", json=BRGY)
     assert r.status_code == 201, r.text
-    assert r.json()["status"] == "unverified" and r.json()["sent_to"].endswith("@example.com")
+    assert r.json()["status"] == "pending"
     email = "liza.ramos@example.com"
-    assert len(email_codes[email]) == 6
-    assert _user(db_session, email).account_status == "unverified"
-
-    # Cannot be approved before the email is confirmed.
-    uid = _user(db_session, email).id
-    r = client.post(f"/admin/users/{uid}/approve")
-    assert r.status_code == 409 and "confirmed" in r.json()["detail"]
-
-    # Wrong code, then the right one.
-    bad = "000000" if email_codes[email] != "000000" else "111111"
-    assert client.post("/signup/verify", json={"email": email, "code": bad}).status_code == 400
-    r = client.post("/signup/verify", json={"email": email, "code": email_codes[email]})
-    assert r.status_code == 200 and r.json()["status"] == "pending"
     assert "waiting for approval" in _login(client, email, "barangay").json()["detail"]
-
+    uid = _user(db_session, email).id
     assert client.post(f"/admin/users/{uid}/approve").status_code == 200
     assert _login(client, email, "barangay").status_code == 200
 
-
-def test_email_failure_saves_nothing(client, db_session, monkeypatch):
-    from fastapi import HTTPException
-
-    import email_verify
-
-    def boom(to, code):
-        raise HTTPException(status_code=502, detail="The email could not be sent.")
-
-    monkeypatch.setattr(email_verify, "deliver", boom)
-    assert client.post("/admin/register", json=CITY).status_code == 502
-    assert _user(db_session, CITY["email"]) is None
-
-
-def test_resend_waits_a_minute(client, email_codes):
-    assert client.post("/admin/register", json=CITY).status_code == 201
-    r = client.post("/signup/resend", json={"email": CITY["email"]})
-    assert r.status_code == 429
+    r = client.post("/admin/register", json=CITY)
+    assert r.status_code == 201 and r.json()["status"] == "pending"
 
 
 def _make(db_session, email, role, status="pending", superuser=False):
@@ -122,14 +93,3 @@ def test_portals_are_separate(client, db_session):
     assert r.status_code == 403 and "City Hall sign-in page" in r.json()["detail"]
     assert _login(client, "brgy@example.com", "barangay").status_code == 200
     assert _login(client, "hall@example.com", "city").status_code == 200
-
-
-def test_sign_up_pages_know_if_email_works(client, monkeypatch):
-    monkeypatch.delenv("SMTP_USER", raising=False)
-    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
-    for url in ("/register/config", "/admin/register/config"):
-        d = client.get(url).json()
-        assert d["email_ready"] is False and d["local_url"].startswith("http://")
-    monkeypatch.setenv("SMTP_USER", "x@gmail.com")
-    monkeypatch.setenv("SMTP_PASSWORD", "abcd")
-    assert client.get("/register/config").json()["email_ready"] is True

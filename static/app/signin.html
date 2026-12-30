@@ -133,7 +133,7 @@
     </form>
   </main>
 </div>
-<script src="app.js?v=62"></script>
+<script src="app.js?v=63"></script>
 <script>
   const form = document.getElementById('form');
   const email = document.getElementById('email');
@@ -155,7 +155,6 @@
       location.href = 'privacy.html';
     } catch (ex) {
       showError(ex.message);
-      if (ex.needsCode) { const a = document.createElement('a'); a.href = 'verify-email.html?portal=barangay&email=' + encodeURIComponent(email.value.trim()); a.textContent = ' Enter the code now.'; a.style.fontWeight = '700'; err.appendChild(a); }
       pw.value = '';
       pw.focus();
     } finally {

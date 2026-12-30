@@ -43,16 +43,7 @@ select.input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
   <a class="back" href="admin-signin.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>Back to City Hall sign in</a>
   <div id="error" class="form-error" role="alert" hidden></div>
 
-<div id="laptopOnly" hidden style="padding:20px 22px;border-radius:14px;background:#FFF7ED;border:1.5px solid #F7941D;font-size:16px;line-height:1.6;color:#142C6E">
-      <strong style="font-size:18px">Sign up on the AiVacuwise laptop</strong>
-      <p style="margin:8px 0 0">Requests can only be sent from the AiVacuwise laptop, because that is where the email confirmation code is sent from. This online site cannot send email.</p>
-      <ol style="margin:8px 0 0;padding-left:20px">
-        <li>Connect to the barangay or City Hall Wi-Fi or the <strong>AiVacuwise-Offline</strong> hotspot.</li>
-        <li>Open <a id="laptopLink" href="#" style="font-weight:700;word-break:break-all"></a></li>
-        <li>After the City Hall IT Administrator approves your account, you can sign in here online too.</li>
-      </ol>
-    </div>
-  <form id="form" novalidate style="display:flex;flex-direction:column;gap:18px">
+<form id="form" novalidate style="display:flex;flex-direction:column;gap:18px">
     <div class="card">
       <div class="card-h"><span class="n">1</span><div><h2>Your information</h2><p>Use your name as it appears on your City Hall ID.</p></div></div>
       <div class="row3">
@@ -99,7 +90,7 @@ select.input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
     </div>
   </form>
 </div>
-<script src="app.js?v=62"></script>
+<script src="app.js?v=63"></script>
 <script>
 (async () => {
   const $ = (id) => document.getElementById(id);
@@ -112,11 +103,6 @@ select.input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
     const cfg = await (await fetch('/admin/register/config')).json();
     cfg.positions.forEach((p) => { officeFor[p.value] = p.office; $('position').add(new Option(p.label, p.value)); });
     cfg.offices.forEach((o) => $('office').add(new Option(o.label, o.value)));
-    if (cfg.email_ready === false) {
-      const url = cfg.local_url + '/static/app/admin-register.html';
-      $('laptopLink').href = url; $('laptopLink').textContent = url;
-      $('laptopOnly').hidden = false; $('form').hidden = true;
-    }
   } catch (e) { fail('Cannot reach the server. Check the network connection.'); }
   $('position').addEventListener('change', (e) => { $('office').value = officeFor[e.target.value] || ''; });
 
@@ -158,7 +144,7 @@ select.input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
         position: v('position'), office: v('office'), employee_id: v('emp'), password: pw }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(Array.isArray(d.detail) ? d.detail.map((x) => x.msg).join(', ') : (d.detail || 'Something went wrong.'));
-      location.href = 'verify-email.html?portal=city&email=' + encodeURIComponent(d.email) + '&to=' + encodeURIComponent(d.sent_to || d.email);
+      location.href = 'admin-signin.html?email=' + encodeURIComponent(d.email);
     } catch (ex) { fail(ex.message); } finally { btn.disabled = false; btn.textContent = 'Submit Request'; }
   });
 
