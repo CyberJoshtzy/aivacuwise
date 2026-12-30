@@ -56,6 +56,15 @@ body { background: #F4F6FA; }
   <section id="formView" style="display:flex;flex-direction:column;gap:18px">
     <div class="head"><h1>Request a barangay account</h1><p>Fill in the four parts below. Your account becomes active after the City Hall IT Administrator approves your request.</p></div>
     <div id="err" class="form-error" role="alert" hidden></div>
+    <div id="laptopOnly" hidden style="padding:20px 22px;border-radius:14px;background:#FFF7ED;border:1.5px solid #F7941D;font-size:16px;line-height:1.6;color:#142C6E">
+      <strong style="font-size:18px">Sign up on the barangay laptop</strong>
+      <p style="margin:8px 0 0">Requests can only be sent from the AiVacuwise laptop, because that is where the email confirmation code is sent from. This online site cannot send email.</p>
+      <ol style="margin:8px 0 0;padding-left:20px">
+        <li>Connect to the barangay Wi-Fi or the <strong>AiVacuwise-Offline</strong> hotspot.</li>
+        <li>Open <a id="laptopLink" href="#" style="font-weight:700;word-break:break-all"></a></li>
+        <li>After the City Hall IT Administrator approves your account, you can sign in here online too.</li>
+      </ol>
+    </div>
     <form id="form" novalidate style="display:flex;flex-direction:column;gap:18px">
 
       <div class="card">
@@ -143,6 +152,11 @@ body { background: #F4F6FA; }
     const cfg = await fetch('/register/config').then((r) => r.json());
     codeRequired = !!cfg.code_required;
     $('codeBox').hidden = !codeRequired;
+    if (cfg.email_ready === false) {
+      const url = cfg.local_url + '/static/app/register.html';
+      $('laptopLink').href = url; $('laptopLink').textContent = url;
+      $('laptopOnly').hidden = false; $('form').hidden = true;
+    }
   } catch (e) {}
 
   const phoneDigits = () => {
