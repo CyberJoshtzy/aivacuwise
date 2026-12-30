@@ -14,7 +14,7 @@
 .tools select.input { flex: 0 0 auto !important; width: 200px !important; height: 44px; margin: 0 !important; }
 @media (max-width: 1100px) { .tools { flex-wrap: wrap; } .tools .search, .tools select.input { flex: 1 1 100% !important; width: 100% !important; max-width: none !important; } }
 .st { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 15px; font-weight: 700; }
-.st.pending { background: #FFF7ED; color: #B45309; } .st.active { background: #E8F7EE; color: #15803D; } .st.disabled, .st.rejected { background: #FDECEC; color: #B91C1C; }
+.st.pending { background: #FFF7ED; color: #B45309; } .st.unverified { background: #EEF2FA; color: #475569; } .st.active { background: #E8F7EE; color: #15803D; } .st.disabled, .st.rejected { background: #FDECEC; color: #B91C1C; }
 .acts { display: flex; gap: 6px; justify-content: flex-end; }
 .acts .btn { min-height: 34px; padding: 0 12px; font-size: 15px; }
 .sumrow { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -67,7 +67,7 @@ table.data td { vertical-align: middle; }
             <input id="q" class="input" type="search" placeholder="Search name or email" aria-label="Search accounts"></div>
           <select id="fType" class="input" style="font-size:15px" aria-label="Filter by barangay"></select>
           <select id="fStatus" class="input" style="font-size:15px" aria-label="Filter by status">
-            <option value="">All statuses</option><option value="pending">Pending</option><option value="active">Active</option><option value="disabled">Disabled</option><option value="rejected">Rejected</option></select>
+            <option value="">All statuses</option><option value="pending">Pending</option><option value="unverified">Email not confirmed</option><option value="active">Active</option><option value="disabled">Disabled</option><option value="rejected">Rejected</option></select>
         </div></div>
       <div class="table-wrap"><table class="data"><thead><tr><th scope="col">Name</th><th scope="col">Position / Barangay</th><th scope="col">Email</th><th scope="col">Mobile</th><th scope="col">Employee ID</th><th scope="col">Status</th><th scope="col" style="text-align:right">Action</th></tr></thead><tbody id="rows"></tbody></table></div>
       <div id="empty" class="empty" style="margin-top:12px" hidden>No account matches your filters.</div>
@@ -82,7 +82,7 @@ table.data td { vertical-align: middle; }
     </section>
   </main>
 </div>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 <script>
 (async () => {
   const me = await BL.requireAuth({ role: 'city_admin' });
@@ -95,7 +95,7 @@ table.data td { vertical-align: middle; }
     document.querySelectorAll('section.panel').forEach((x) => { x.hidden = true; });
     return;
   }
-  const label = { pending: 'Pending', active: 'Active', disabled: 'Disabled', rejected: 'Rejected' };
+  const label = { pending: 'Pending', unverified: 'Email not confirmed', active: 'Active', disabled: 'Disabled', rejected: 'Rejected' };
   const btn = (id, act, txt, cls) => '<button type="button" class="btn ' + cls + '" data-id="' + id + '" data-act="' + act + '">' + txt + '</button>';
 
   async function load() {
@@ -121,7 +121,7 @@ table.data td { vertical-align: middle; }
 
   function render() {
     const q = $('q').value.trim().toLowerCase(), t = $('fType').value, s = $('fStatus').value;
-    const order = { pending: 0, active: 1, disabled: 2, rejected: 3 };
+    const order = { pending: 0, unverified: 1, active: 2, disabled: 3, rejected: 4 };
     const list = all.filter((u) => (!t || (t === 'city' ? u.role === 'city_admin' : u.barangay === t.slice(2))) && (!s || u.status === s) &&
       (!q || (String(u.full_name || '') + ' ' + String(u.email || '')).toLowerCase().includes(q)))
       .sort((a, b) => (order[a.status] - order[b.status]) || ((a.role === 'city_admin' ? '' : a.barangay || '').localeCompare(b.role === 'city_admin' ? '' : b.barangay || '', undefined, { numeric: true })));
@@ -133,8 +133,11 @@ table.data td { vertical-align: middle; }
       '<td><span class="st ' + u.status + '">' + (label[u.status] || u.status) + '</span></td><td><div class="acts">' +
       (u.id === me.id ? '<span class="you"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Your account</span>'
         : u.status === 'pending' ? (admin.is_it_admin ? btn(u.id, 'approve', 'Approve', 'btn-primary') + btn(u.id, 'reject', 'Reject', 'btn-ghost') : '<span style="font-size:15px;color:var(--muted)">For IT Admin</span>')
+        : !admin.is_it_admin ? '<span style="font-size:15px;color:var(--muted)">For IT Admin</span>'
+        : u.status === 'unverified' ? '<span style="font-size:15px;color:var(--muted)">Waiting for email code</span>' + btn(u.id, 'reject', 'Reject', 'btn-ghost')
         : u.status === 'active' ? btn(u.id, 'disable', 'Disable', 'btn-ghost')
-        : btn(u.id, 'enable', 'Activate', 'btn-ghost')) + '</div></td></tr>').join('');
+        : u.status === 'disabled' ? btn(u.id, 'enable', 'Activate', 'btn-ghost')
+        : '') + '</div></td></tr>').join('');
     $('empty').hidden = list.length > 0;
   }
 
