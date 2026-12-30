@@ -115,3 +115,31 @@ def test_not_configured_gives_clear_message(client, official, monkeypatch):
 def test_sms_channel_is_rejected(client, official, sent):
     r = client.post("/password/send", json={"email": official, "channel": "sms"})
     assert r.status_code == 422
+
+
+def test_brevo_is_used_when_key_is_set(monkeypatch):
+    import requests
+
+    sent = {}
+
+    class R:
+        status_code = 201
+        text = ""
+
+    def fake_post(url, headers, json, timeout):
+        sent.update(url=url, key=headers["api-key"], to=json["to"][0]["email"])
+        return R()
+
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test")
+    monkeypatch.setenv("BREVO_SENDER", "system@example.com")
+    monkeypatch.setattr(requests, "post", fake_post)
+    password_reset.send_mail("a@example.com", "Hi", "Body")
+    assert sent == {
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "key": "xkeysib-test",
+        "to": "a@example.com",
+    }
+    import email_verify
+
+    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+    assert email_verify.email_ready() is True
