@@ -63,8 +63,6 @@ PUBLIC_EXACT = {
     "/districts",
     "/admin/register",
     "/admin/register/config",
-    "/signup/verify",
-    "/signup/resend",
     "/dashboard",
     "/kiosk",
     "/health",
@@ -83,7 +81,6 @@ NOT_LOGGED = (
     "/sms/device/",
     "/sync/",
     "/resident/login",
-    "/signup/",
 )
 
 _meta = MetaData()

@@ -29,10 +29,10 @@ def test_register_new_barangay_then_sign_in(client, approve):
     assert d["new_barangay"] is True and d["email"] == "rosa.magbanua@brgy777.gov.ph"
     login = {"username": "rosa.magbanua@brgy777.gov.ph", "password": "Evacuate2026"}
 
-    # A new account cannot sign in until its email is confirmed ...
+    # A new account cannot sign in until the City Hall IT Administrator approves it.
     r = client.post("/login", data=login)
     assert r.status_code == 403, r.text
-    assert "Confirm your email" in r.json()["detail"]
+    assert "waiting for approval" in r.json()["detail"]
 
     approve("rosa.magbanua@brgy777.gov.ph")
     r = client.post("/login", data=login)

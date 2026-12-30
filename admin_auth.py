@@ -70,6 +70,12 @@ try:  # add the new columns if this database was created before them
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id VARCHAR"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_status VARCHAR"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_superuser BOOLEAN"))
+            # The email-code step was removed: any account left waiting for a code now waits for approval.
+            conn.execute(
+                text(
+                    "UPDATE users SET account_status = 'pending' WHERE account_status = 'unverified'"
+                )
+            )
             conn.execute(
                 text(
                     "UPDATE users SET is_superuser = TRUE WHERE role = 'city_admin' AND position IS NULL AND is_superuser IS NULL"
@@ -144,13 +150,10 @@ def _require_it(user=Depends(auth.get_current_user)):
 
 @router.get("/admin/register/config")
 def admin_register_config():
-    import email_verify
-
     return {
         "positions": POSITIONS,
         "offices": OFFICES,
         "code_required": bool((os.environ.get("ADMIN_REGISTRATION_CODE") or "").strip()),
-        **email_verify.signup_info(),
     }
 
 
@@ -186,13 +189,7 @@ def admin_register(p: AdminRegister, db: Session = Depends(get_db)):
             detail="Use a password with at least 8 characters, including letters and a number.",
         )
     U = models.User
-    old = db.query(U).filter(or_email(U, email)).first()
-    if old:
-        if (old.account_status or "") == "unverified":
-            raise HTTPException(
-                status_code=409,
-                detail="This email is already signed up but not yet confirmed. Enter the code sent to it, or ask for a new code.",
-            )
+    if db.query(U).filter(or_email(U, email)).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
     full = " ".join(x for x in (first, middle, last) if x)
     u = U(
@@ -206,22 +203,12 @@ def admin_register(p: AdminRegister, db: Session = Depends(get_db)):
         position=p.position,
         office=p.office,
         employee_id=emp,
-        account_status="unverified",
+        account_status="pending",
         is_superuser=False,
     )
     db.add(u)
-    db.flush()
-    import email_verify
-    import password_reset
-
-    email_verify.start(db, u)  # emails the 6-digit code; if it fails, nothing is saved
     db.commit()
-    return {
-        "id": u.id,
-        "email": email,
-        "status": "unverified",
-        "sent_to": password_reset.mask_email(email),
-    }
+    return {"id": u.id, "email": email, "status": "pending"}
 
 
 def or_email(U, email):
@@ -235,7 +222,7 @@ def admin_me(user=Depends(auth.get_current_user), db: Session = Depends(get_db))
 
 @router.get("/admin/users")
 def admin_users(user=Depends(_require_super), db: Session = Depends(get_db)):
-    order = {"pending": 0, "unverified": 1, "active": 2, "disabled": 3, "rejected": 4}
+    order = {"pending": 0, "active": 1, "disabled": 2, "rejected": 3}
     rows = [_user_dict(u, db) for u in db.query(models.User).all()]
     rows.sort(
         key=lambda r: (
@@ -262,10 +249,6 @@ def _set_status(user_id, status, me, db):
 def approve(user_id: int, me=Depends(_require_it), db: Session = Depends(get_db)):
     u = db.get(models.User, user_id)
     status = (u.account_status or "active") if u else None
-    if u and status == "unverified":
-        raise HTTPException(
-            status_code=409, detail="This person has not confirmed their email yet."
-        )
     if u and status != "pending":
         raise HTTPException(status_code=409, detail="This account is not waiting for approval.")
     return _set_status(user_id, "active", me, db)
@@ -274,11 +257,7 @@ def approve(user_id: int, me=Depends(_require_it), db: Session = Depends(get_db)
 @router.post("/admin/users/{user_id}/reject")
 def reject(user_id: int, me=Depends(_require_it), db: Session = Depends(get_db)):
     u = db.get(models.User, user_id)
-    if (
-        u
-        and (u.account_status or "active") in ("pending", "unverified")
-        and _role(u) == "barangay_official"
-    ):
+    if u and (u.account_status or "active") == "pending" and _role(u) == "barangay_official":
         import approvals
 
         approvals.undo_signup(

@@ -104,9 +104,7 @@ const BL = (() => {
       if (res.status === 401 || res.status === 400) throw new Error('Incorrect email or password.');
       const d = await res.json().catch(() => ({}));
       if (res.status === 403 && typeof d.detail === 'string') {
-        const e = new Error(d.detail);
-        e.needsCode = /confirm your email/i.test(d.detail);
-        throw e;
+        throw new Error(d.detail);
       }
       throw new Error('Sign in failed (' + res.status + '). Check that the server is running.');
     }

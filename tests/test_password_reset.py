@@ -139,7 +139,3 @@ def test_brevo_is_used_when_key_is_set(monkeypatch):
         "key": "xkeysib-test",
         "to": "a@example.com",
     }
-    import email_verify
-
-    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
-    assert email_verify.email_ready() is True
