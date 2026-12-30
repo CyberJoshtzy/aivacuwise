@@ -7,6 +7,7 @@ Flow:
   4. POST /password/reset   {email, code, new_password}   -> sets the new password
 
 Settings (in .env):
+  BREVO_API_KEY, BREVO_SENDER  Brevo web API key and the verified sender email (used first if set)
   SMTP_USER, SMTP_PASSWORD     Gmail address and its 16-letter App Password
   SMTP_HOST, SMTP_PORT         optional, default smtp.gmail.com and 465
 """
@@ -119,6 +120,50 @@ def send_email(to_address, code):
 
 
 def send_mail(to_address, subject, body):
+    """Send one email. Uses Brevo's web API when BREVO_API_KEY is set (works on any network and
+    on Railway, which blocks Gmail's SMTP ports); otherwise Gmail SMTP."""
+    if (os.getenv("BREVO_API_KEY") or "").strip():
+        return _send_brevo(to_address, subject, body)
+    return _send_smtp(to_address, subject, body)
+
+
+def _send_brevo(to_address, subject, body):
+    import requests
+
+    key = (os.getenv("BREVO_API_KEY") or "").strip()
+    sender = (os.getenv("BREVO_SENDER") or os.getenv("SMTP_USER") or "").strip()
+    if not sender:
+        raise HTTPException(
+            status_code=503,
+            detail="Email sending is not set up on this server yet. Contact your City Admin.",
+        )
+    try:
+        r = requests.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": key, "accept": "application/json"},
+            json={
+                "sender": {"name": "AiVacuwise", "email": sender},
+                "to": [{"email": to_address}],
+                "subject": subject,
+                "textContent": body,
+            },
+            timeout=20,
+        )
+    except Exception as exc:
+        print("email: Brevo could not be reached:", type(exc).__name__, exc)
+        raise HTTPException(  # noqa: B904
+            status_code=502,
+            detail="The email could not be sent. Check the server's internet connection and try again.",
+        )
+    if r.status_code >= 300:
+        print("email: Brevo refused the message:", r.status_code, r.text[:300])
+        raise HTTPException(
+            status_code=502,
+            detail="The email service refused the message. Check BREVO_API_KEY and the sender email.",
+        )
+
+
+def _send_smtp(to_address, subject, body):
     user = (os.getenv("SMTP_USER") or "").strip()
     pw = (os.getenv("SMTP_PASSWORD") or "").replace(" ", "").strip()
     if not user or not pw:
@@ -142,7 +187,8 @@ def send_mail(to_address, subject, body):
             status_code=502,
             detail="The server's email login was rejected. Check SMTP_USER and SMTP_PASSWORD (App Password).",
         )
-    except Exception:
+    except Exception as exc:
+        print("email: SMTP failed:", type(exc).__name__, exc)
         raise HTTPException(  # noqa: B904
             status_code=502,
             detail="The email could not be sent. Check the server's internet connection and try again.",

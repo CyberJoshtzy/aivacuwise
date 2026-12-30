@@ -62,7 +62,11 @@ class ResendIn(BaseModel):
 
 
 def email_ready():
-    """True when this server can send email (the laptop). Railway's plan blocks Gmail sending."""
+    """True when this server can send email: a Brevo key, or Gmail SMTP settings."""
+    if (os.getenv("BREVO_API_KEY") or "").strip() and (
+        (os.getenv("BREVO_SENDER") or os.getenv("SMTP_USER") or "").strip()
+    ):
+        return True
     return bool(
         (os.getenv("SMTP_USER") or "").strip() and (os.getenv("SMTP_PASSWORD") or "").strip()
     )
